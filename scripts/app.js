@@ -485,7 +485,8 @@ export class StatblockImporter extends HandlebarsApplicationMixin(ApplicationV2)
           features.push({ name: data.name, type: data.type, system: data.system, img: data.img, folder: folder.id });
         }
       }
-      await Item.implementation.createDocuments(features);
+      // The system's override reads the operation, so leaving it out throws
+      await Item.implementation.createDocuments(features, {});
       debugLog(`+Features: Batch created ${features.length} features`);
     } catch (error) {
       errorLog("+Features: Batch creation failed", error);
