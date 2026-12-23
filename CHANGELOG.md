@@ -1,4 +1,4 @@
-# Unreleased
+# 0.5.0
 
 - [Breaking][Changed] Requires Daggerheart 2.14.1 or newer.
 - [Added] Homebrew adversary types. A type created in the system's homebrew settings is recognised by its name, gets its own folder and its default portrait, and Create Statblock writes its name.
