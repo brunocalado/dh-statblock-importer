@@ -62,6 +62,7 @@ const ALWAYS_DUPLICATE = [
 // Same palette as TYPE_COLORS in scripts/folders.js, which colours the imported actors' folders.
 const TYPE_COLORS = {
     "Bruiser": "#4a0404",
+    "Colossus": "#5a2a00",
     "Horde": "#0f3d0f",
     "Leader": "#5c4905",
     "Minion": "#2f3f4f",

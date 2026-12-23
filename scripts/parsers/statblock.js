@@ -9,6 +9,12 @@
 import { MODULE_ID, RANGES } from "../constants.js";
 import { errorLog, getFeatureIcon, resolveType, typeName } from "../helpers.js";
 import { detectActionsInDescription, extractSecretPrompt, secretBlock, wrapDiceRolls } from "./descriptions.js";
+import { splitSegments } from "./split.js";
+
+const TIER_LINE = /^Tier\s+(\d+)\s+(.+)$/i;
+
+/** "Name - Passive: Description", or "Name - Passive" with the description on the lines below. */
+const FEATURE_LINE = /^(.+?)\s*[-–—]\s*(Passive|Action|Reaction)(?::\s*(.*))?$/i;
 
 /**
  * @typedef {object} ParsedFeature
@@ -20,25 +26,63 @@ import { detectActionsInDescription, extractSecretPrompt, secretBlock, wrapDiceR
  * Reads the statblock of an adversary or an environment.
  * @param {string} text
  * @param {"adversary"|"environment"} actorType
- * @returns {Promise<{name: string, system: object, items: ParsedFeature[], potentialAdversaries: object[]}>}
- *   `potentialAdversaries` lists every adversary an environment names and whether a compendium has it
+ * @returns {Promise<object>} `{ name, system, items }`, where `items` holds a ParsedFeature each. An environment
+ *   adds `potentialAdversaries`, every adversary it names and whether a compendium has it. A Colossus adds
+ *   `segments`, each one an adversary with its `quantity`, and `missingSegments`, the names with no block.
  */
 export async function parseStatblock(text, actorType) {
     const lines = text.split(/\r?\n/).map(l => l.trim()).filter(l => l.length > 0);
     if (lines.length === 0) throw new Error("Text content is empty.");
 
-    const name = lines[0];
+    if (actorType === "environment") return parseEnvironment(lines);
+    return isColossus(lines) ? parseColossus(lines) : parseAdversary(lines[0], splitSections(lines));
+}
+
+async function parseEnvironment(lines) {
     const { header, features } = splitSections(lines);
-    const fields = readHeader(header, actorType);
-    const { system, potentialAdversaries = [] } = actorType === "environment"
-        ? await readEnvironment(fields)
-        : { system: adversarySystem(fields) };
-    const { items, pools } = await readFeatures(features, name, actorType);
+    const { system, potentialAdversaries = [] } = await readEnvironment(readHeader(header, "environment"));
+    const { items } = await readFeatures(features, lines[0], "environment");
+    return { name: lines[0], system, items, potentialAdversaries };
+}
 
-    if (actorType === "adversary") system.tags = { ...tagsFromFeatures(items), ...pools, ...fields.tags };
+/** @param {boolean} [isSegment] - The text is a segment of a Colossus, which has no tier line */
+async function parseAdversary(name, { header, features }, isSegment = false) {
+    const fields = readHeader(header, "adversary", isSegment);
+    const system = adversarySystem(fields);
+    const { items, pools } = await readFeatures(features, name, "adversary");
+    system.tags = { ...tagsFromFeatures(items), ...pools, ...fields.tags };
     if (system.type === "horde") addHordeFeature(system, items);
+    return { name, system, items };
+}
 
-    return { name, system, items, potentialAdversaries };
+/* -------------------------------------------- */
+/* Colossus                                    */
+/* -------------------------------------------- */
+
+function isColossus(lines) {
+    const type = lines.map(l => l.match(TIER_LINE)?.[2]).find(Boolean);
+    return Boolean(type) && resolveType(CONFIG.DH.ACTOR.allAdversaryTypes(), type) === "colossus";
+}
+
+/** The framework, which has the stats the whole creature shares, and an adversary for each kind of segment. */
+async function parseColossus(lines) {
+    const { own, segments: blocks, missing } = splitSegments(lines);
+    const framework = await parseAdversary(own[0], splitColossusSections(own));
+    framework.system.typeData = { type: "colossus", role: "framework" };
+
+    const segments = [];
+    for (const { name, quantity, lines } of blocks) {
+        const segment = await parseAdversary(name, splitColossusSections(lines), true);
+        shareFrameworkStats(framework.system, segment.system);
+        segments.push({ ...segment, quantity });
+    }
+    return { ...framework, segments, missingSegments: missing };
+}
+
+/** The system copies these to the segments when a framework is updated, but not when it is created. */
+function shareFrameworkStats({ type, tier, damageThresholds, experiences, resources: { stress } }, segment) {
+    Object.assign(segment, foundry.utils.deepClone({ type, tier, damageThresholds, experiences }));
+    segment.resources.stress = { ...stress };
 }
 
 /* -------------------------------------------- */
@@ -51,20 +95,30 @@ function splitSections(lines) {
     return { header: lines.slice(0, index), features: lines.slice(index + 1) };
 }
 
+/** A segment can list its features with no FEATURES line above them. */
+function splitColossusSections(lines) {
+    const sections = splitSections(lines);
+    const index = sections.features.length > 0 ? -1 : lines.findIndex(l => FEATURE_LINE.test(l));
+    return index === -1 ? sections : { header: lines.slice(0, index), features: lines.slice(index) };
+}
+
 /**
  * Sorts the lines above the features: what the tier line says, the text of each field that can run over
  * several lines, the tags, and the stat lines cut at each "|".
+ * @param {string[]} lines
+ * @param {"adversary"|"environment"} actorType
+ * @param {boolean} [isSegment]
  */
-function readHeader(lines, actorType) {
-    const text = { description: [], motives: [], impulses: [], potential: [] };
+function readHeader(lines, actorType, isSegment = false) {
+    const text = { description: [], motives: [], impulses: [], potential: [], size: [], adjacent: [] };
     const tags = {};
     const stats = [];
     let tierLine = {};
-    // The field the next lines of free text belong to; none before the tier line, where the name is
-    let field = null;
+    // The field the next line of free text belongs to. A statblock starts with its name, which is no field
+    let field = isSegment ? "description" : null;
 
     for (const line of lines) {
-        const tierMatch = line.match(/^Tier\s+(\d+)\s+(.+)$/i);
+        const tierMatch = line.match(TIER_LINE);
         if (tierMatch) {
             tierLine = { tier: parseInt(tierMatch[1], 10), ...readType(tierMatch[2].trim(), actorType) };
             field = "description";
@@ -87,6 +141,14 @@ function readHeader(lines, actorType) {
         if (line.startsWith("Potential Adversaries:")) {
             field = "potential";
             text.potential.push(line.replace("Potential Adversaries:", "").trim());
+            continue;
+        }
+
+        // In any other statblock these words are part of the text around them
+        const colossusMatch = (isSegment || tierLine.type === "colossus") && line.match(/^(Size|Adjacent Segments):\s*(.*)$/i);
+        if (colossusMatch) {
+            field = colossusMatch[1].toLowerCase() === "size" ? "size" : "adjacent";
+            text[field].push(colossusMatch[2]);
             continue;
         }
 
@@ -116,10 +178,9 @@ function readType(rawType, actorType) {
 
     const types = actorType === "environment" ? CONFIG.DH.ACTOR.environmentTypes : CONFIG.DH.ACTOR.allAdversaryTypes();
     const type = resolveType(types, rawType);
-    // A Colossus is a framework linked to its segments, which one actor cannot stand for
-    if (!type || type === "colossus") {
-        const names = Object.keys(types).filter(id => id !== "colossus").map(typeName);
-        throw new Error(`Invalid ${actorType} type: "${rawType}". Valid types are: ${names.join(", ")}`);
+    if (!type) {
+        const names = Object.keys(types).map(typeName).join(", ");
+        throw new Error(`Invalid ${actorType} type: "${rawType}". Valid types are: ${names}`);
     }
     return { type };
 }
@@ -210,6 +271,9 @@ async function adversaryUuids() {
 function adversarySystem({ tierLine, text, stats }) {
     const system = { ...tierLine };
     if (text.description.length > 0) system.description = text.description.join(" ");
+    // The system has no field for the size of a Colossus
+    if (text.size.length > 0) system.description = `<p>${system.description ?? ""}</p><p>Size: ${text.size.join(" ")}</p>`;
+    if (text.adjacent.length > 0) system.typeData = { type: "colossus", role: "part", adjacentParts: text.adjacent.join(" ") };
     if (text.motives.length > 0) system.motivesAndTactics = text.motives.join(" ");
     system.resources = { hitPoints: { value: 0 }, stress: { value: 0 } };
     system.attack = readAttack(stats);
@@ -217,16 +281,16 @@ function adversarySystem({ tierLine, text, stats }) {
     readDifficulty(stats, system);
 
     for (const stat of stats) {
-        // Statblocks write a missing threshold as "None": "5/None" for an adversary with no Severe
+        // Statblocks write a missing threshold as "None" or a dash: "5/None" for an adversary with no Severe
         // threshold, a bare "None" for minions. The system stores a missing threshold as 0.
-        const thresholdsMatch = stat.match(/Thresholds:\s*(?:(\d+|none)\s*\/\s*(\d+|none)|none\b)/i);
+        const thresholdsMatch = stat.match(/Thresholds:\s*(?:(\d+|none|-)\s*\/\s*(\d+|none|-)|none\b|-)/i);
         if (thresholdsMatch) {
             const threshold = (value) => parseInt(value, 10) || 0;
             system.damageThresholds = { major: threshold(thresholdsMatch[1]), severe: threshold(thresholdsMatch[2]) };
         }
 
-        const hpMatch = stat.match(/HP:\s*(\d+)/i);
-        if (hpMatch) system.resources.hitPoints.max = parseInt(hpMatch[1], 10);
+        const hpMatch = stat.match(/HP:\s*(\d+|none\b|-)/i);
+        if (hpMatch) system.resources.hitPoints.max = parseInt(hpMatch[1], 10) || 0;
 
         const stressMatch = stat.match(/Stress:\s*(\d+)/i);
         if (stressMatch) system.resources.stress.max = parseInt(stressMatch[1], 10);
@@ -415,14 +479,13 @@ async function featureIndex() {
 }
 
 /**
- * Cuts the lines under FEATURES into one plain feature each. Two formats: "Name - Type: Description", and
- * "Name - Type" with the description on the lines below.
+ * Cuts the lines under FEATURES into one plain feature each.
  */
 function splitFeatures(lines, actorName) {
     const nameRegex = new RegExp(actorName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
     const features = [];
     for (const line of lines) {
-        const featureMatch = line.match(/^(.+?)\s*[-–—]\s*(Passive|Action|Reaction)(?::\s*(.*))?$/i);
+        const featureMatch = line.match(FEATURE_LINE);
         if (featureMatch) {
             const featureForm = featureMatch[2].toLowerCase();
             const description = (featureMatch[3] || "").trim().replace(nameRegex, "@Lookup[@name]");

@@ -17,7 +17,12 @@ import { typeName } from "./helpers.js";
  * @property {string|number} [value]
  * @property {boolean} [missing] - The text has no such field
  * @property {boolean} [block] - A long text, shown under its label
- * @property {{label?: string, items: {name: string, fromCompendium: boolean}[]}[]} [groups] - Names listed under the row
+ * @property {{label?: string, items: PreviewItem[]}[]} [groups] - Listed under the row
+ *
+ * @typedef {object} PreviewItem
+ * @property {string} text
+ * @property {string} [tag] - Shown after the text, in green when `found` and in orange when not
+ * @property {boolean} [found]
  */
 
 /** @returns {PreviewRow} */
@@ -95,9 +100,16 @@ export function previewSimpleItem({ type, system }) {
     return [row("Type", type), { label: "Description", value: plainText(system.description), block: true }];
 }
 
-export function previewAdversary({ system, items }) {
+/** A feature or an adversary: taken from a compendium, or not in one. */
+function sourceItem(text, found) {
+    return { text, tag: found ? "Compendium" : "New", found };
+}
+
+export function previewAdversary({ system, items, segments, missingSegments }) {
     const { attack, typeData, damageThresholds: thresholds } = system;
     const isHorde = system.type === "horde";
+    // Only the segments of a Colossus have Difficulty and HP, and most of its attacks are theirs
+    const isColossus = system.type === "colossus";
     const damage = attack?.damage.main;
     const experiences = Object.values(system.experiences).map(e => `${e.name} ${e.value.signedString()}`);
     const tags = Object.values(system.tags).map(t => t.label);
@@ -107,22 +119,24 @@ export function previewAdversary({ system, items }) {
         row("Tier", system.tier),
         row("Type", system.type && typeName(system.type)),
         ...isHorde ? [row("Horde HP", typeData.hordeHP)] : [],
-        row("Difficulty", system.difficulty),
-        row("HP", system.resources.hitPoints.max),
+        ...isColossus ? [] : [row("Difficulty", system.difficulty), row("HP", system.resources.hitPoints.max)],
         row("Stress", system.resources.stress.max),
         row("Thresholds", thresholds && thresholdsText(thresholds)),
-        row("Attack", attack?.name),
-        row("Range", attack?.range),
-        row("ATK Bonus", attack?.roll.bonus),
-        row("Damage", damage && damageText(damage)),
-        row("Damage Type", damage?.type.join("/")),
+        ...isColossus && !attack ? [] : [
+            row("Attack", attack?.name),
+            row("Range", attack?.range),
+            row("ATK Bonus", attack?.roll.bonus),
+            row("Damage", damage && damageText(damage)),
+            row("Damage Type", damage?.type.join("/"))
+        ],
         ...isHorde ? [row("Horde Damage", typeData.hordeDamage)] : [],
         row("Experience", experiences.join(", ")),
         row("Motives", cut(system.motivesAndTactics, 80)),
         // Most adversaries have no tag, so a missing one is not worth a warning
         ...tags.length > 0 ? [row("Tags", tags.join(", "))] : [],
         row("Description", cut(plainText(system.description), 100)),
-        featuresRow(items)
+        featuresRow(items),
+        ...isColossus ? [segmentsRow(segments, missingSegments)] : []
     ];
 }
 
@@ -146,7 +160,7 @@ function thresholdsText({ major, severe }) {
 function potentialAdversariesRow(adversaries, notes) {
     if (adversaries.length === 0) return notes ? [row("Potential Adversaries", notes)] : [];
     const groups = Object.entries(Object.groupBy(adversaries, a => a.label))
-        .map(([label, group]) => ({ label, items: group.map(a => ({ name: a.name, fromCompendium: a.found })) }));
+        .map(([label, group]) => ({ label, items: group.map(a => sourceItem(a.name, a.found)) }));
     return [{ label: `Potential Adversaries (${adversaries.length})`, groups }];
 }
 
@@ -154,6 +168,16 @@ function featuresRow(items) {
     if (items.length === 0) return row("Features", null);
     return {
         label: `Features (${items.length})`,
-        groups: [{ items: items.map(({ data, fromCompendium }) => ({ name: data.name, fromCompendium })) }]
+        groups: [{ items: items.map(({ data, fromCompendium }) => sourceItem(data.name, fromCompendium)) }]
     };
+}
+
+/** The segments of a Colossus, then the ones its "Segments:" line names and the text does not describe. */
+function segmentsRow(segments, missing) {
+    const items = segments.map(({ name, quantity, system: { difficulty, resources }, items }) => ({
+        text: `${quantity} ${name}: Difficulty ${difficulty ?? "?"}, HP ${resources.hitPoints.max ?? "?"}, Features ${items.length}`
+    }));
+    items.push(...missing.map(text => ({ text, tag: "Not Found", found: false })));
+    if (items.length === 0) return row("Segments", null);
+    return { label: `Segments (${items.length})`, groups: [{ items }] };
 }

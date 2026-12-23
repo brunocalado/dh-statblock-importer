@@ -24,7 +24,7 @@
         <div class="dh-preview-subitem dh-preview-group">— {{label}}:</div>
         {{/if}}
         {{#each items}}
-        <div class="dh-preview-subitem">• {{name}} <span class="{{#if fromCompendium}}dh-source-compendium{{else}}dh-source-new{{/if}}">({{#if fromCompendium}}Compendium{{else}}New{{/if}})</span></div>
+        <div class="dh-preview-subitem">• {{text}}{{#if tag}} <span class="dh-preview-tag{{#if found}} found{{/if}}">({{tag}})</span>{{/if}}</div>
         {{/each}}
         {{/each}}
         {{/each}}

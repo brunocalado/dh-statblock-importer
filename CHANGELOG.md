@@ -3,6 +3,7 @@
 - [Breaking][Changed] Requires Daggerheart 2.14.1 or newer.
 - [Added] Homebrew adversary types. A type created in the system's homebrew settings is recognised by its name, gets its own folder and its default portrait, and Create Statblock writes its name.
 - [Added] Adversary tags and token pools. Importing an adversary with a pool feature, such as the Guahalan Fang Lord, adds the tag and links the feature to its pool, with an action that spends a token. An optional "Tags:" line sets tags on any adversary, and Create Statblock writes it.
+- [Added] Colossus import. A pasted Colossus creates the framework and one actor per segment, linked with their quantities, in a folder of its own.
 - [Changed] An adversary statblock without an attack line creates an actor with no standard attack.
 - [Changed] "All Features" compendium rebuilt from the Daggerheart 2.14.1 adversaries. Counterspell, Drowning Embrace, Force Salvo, Hold Them Down, Nebulous Transformation and Necroplasmic pick up the system's corrections, and Pack Alpha and Adaptive Tactics use token pools.
 - [Fixed] "+Features" creates its items again. On Daggerheart 2.14 it stopped with an error after the actors were imported.

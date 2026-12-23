@@ -13,6 +13,7 @@ import { MODES } from "./modes.js";
 /** Folder Colors based on Adversary Type */
 const TYPE_COLORS = {
     "Bruiser": "#4a0404",      // Deep Blood Red
+    "Colossus": "#5a2a00",     // Dark Rust
     "Horde": "#0f3d0f",        // Dark Forest Green
     "Leader": "#5c4905",       // Dark Bronze/Brown
     "Minion": "#2f3f4f",       // Dark Slate
@@ -68,9 +69,10 @@ export function itemFolder(mode) {
     return ensureFolder("Item", [ITEM_ROOT, modeFolder(mode)]);
 }
 
-/** The folder of the mode / type / tier */
-export function actorFolder(mode, { type, tier }) {
-    return ensureFolder("Actor", [modeFolder(mode), typeFolder(mode, type), { name: `Tier ${tier}` }]);
+/** The folder of the mode / type / tier, or a folder of its own for each Colossus, which is several actors */
+export function actorFolder(mode, { name, system: { type, tier } }) {
+    const last = type === "colossus" ? name : `Tier ${tier}`;
+    return ensureFolder("Actor", [modeFolder(mode), typeFolder(mode, type), { name: last }]);
 }
 
 /** 📦 Imported Items / ✨ Adversary or Environment Features / type / Action, Reaction or Passive */

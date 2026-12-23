@@ -375,8 +375,11 @@
     margin-top: 4px;
 }
 
-.dh-source-compendium { color: #48bb48; }
-.dh-source-new { color: #ffaa00; }
+.dh-preview-tag {
+    color: #ffaa00;
+
+    &.found { color: #48bb48; }
+}
 
 /* ============================================== */
 /* Importer Action Bar                            */

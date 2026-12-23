@@ -263,16 +263,40 @@ export class StatblockImporter extends HandlebarsApplicationMixin(ApplicationV2)
     return Item.implementation.create({ name, type, system, img: chosenImg || img, folder: folder.id });
   }
 
-  static async #createActor(mode, { name, system, items }, chosenImg) {
-    const img = chosenImg || defaultImage(mode, system.type);
+  static async #createActor(mode, result, chosenImg) {
+    const img = chosenImg || defaultImage(mode, result.system.type);
+    const folder = await actorFolder(mode, result);
+    if (result.segments) return StatblockImporter.#createColossus(mode, result, img, folder);
+    return Actor.implementation.create(StatblockImporter.#actorData(mode, result, img, folder));
+  }
+
+  /**
+   * Creates the framework of a Colossus and an actor for each kind of segment.
+   * @returns {Promise<Actor>} The framework
+   */
+  static async #createColossus(mode, framework, img, folder) {
+    // The framework links its segments by uuid, so their ids are chosen here
+    const parts = framework.segments.map(segment => ({
+      ...StatblockImporter.#actorData(mode, segment, img, folder), _id: foundry.utils.randomID()
+    }));
+    framework.system.typeData.parts = parts.map(({ _id }, i) => ({
+      uuid: `Actor.${_id}`, quantity: framework.segments[i].quantity
+    }));
+    // createDocuments skips the invalid ones and creates the rest, while the constructor throws
+    const actors = [...parts, StatblockImporter.#actorData(mode, framework, img, folder)]
+      .map(data => new Actor.implementation(data));
+    const created = await Actor.implementation.createDocuments(actors, { keepId: true });
+    return created.find(actor => actor.system.typeData.role === "framework");
+  }
+
+  static #actorData(mode, { name, system, items }, img, folder) {
     if (game.settings.get(MODULE_ID, "featureIconSource") === "portrait") {
       const overrideCompendium = game.settings.get(MODULE_ID, "featureIconOverrideCompendium");
       for (const { data, fromCompendium } of items) {
         if (!fromCompendium || overrideCompendium) data.img = img;
       }
     }
-    const folder = await actorFolder(mode, system);
-    return Actor.implementation.create({ name, type: mode, system, items: items.map(i => i.data), img, folder: folder.id });
+    return { name, type: mode, system, items: items.map(i => i.data), img, folder: folder.id };
   }
 
   /**
@@ -283,7 +307,7 @@ export class StatblockImporter extends HandlebarsApplicationMixin(ApplicationV2)
   static async #createFeatures(mode, results) {
     const features = [];
     try {
-      for (const { system: { type }, items } of results) {
+      for (const { system: { type }, items } of results.flatMap(r => [r, ...r.segments ?? []])) {
         for (const { data, fromCompendium } of items) {
           // The horde feature only works embedded in its horde actor (flag + effect reading typeData)
           const isHorde = data.flags?.[CONFIG.DH.id]?.[CONFIG.DH.FLAGS.actorFlags.hordeFeature];
