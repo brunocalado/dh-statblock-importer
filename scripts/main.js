@@ -8,6 +8,7 @@
 
 import { StatblockImporter } from "./app.js";
 import { StatblockExporter } from "./export.js";
+import { registerSettings } from "./settings.js";
 
 /**
  * Global API object for the module.
@@ -33,7 +34,7 @@ const SI = {
 /* -------------------------------------------- */
 
 Hooks.once("init", () => {
-  StatblockImporter.registerSettings();
+  registerSettings();
   window.SI = SI;
 });
 

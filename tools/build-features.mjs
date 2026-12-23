@@ -59,7 +59,7 @@ const ALWAYS_DUPLICATE = [
     "Trample"
 ];
 
-// Same palette as StatblockImporter.TYPE_COLORS, which colours the imported actors' folders.
+// Same palette as TYPE_COLORS in scripts/folders.js, which colours the imported actors' folders.
 const TYPE_COLORS = {
     "Bruiser": "#4a0404",
     "Horde": "#0f3d0f",
