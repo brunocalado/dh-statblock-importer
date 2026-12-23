@@ -69,7 +69,10 @@ export function itemFolder(mode) {
     return ensureFolder("Item", [ITEM_ROOT, modeFolder(mode)]);
 }
 
-/** The folder of the mode / type / tier, or a folder of its own for each Colossus, which is several actors */
+/**
+ * The folder of the mode / type / tier. A Colossus is several actors, so it gets a folder of its own in place
+ * of the tier: one more level would pass CONST.FOLDER_MAX_DEPTH when the root folder was moved into another.
+ */
 export function actorFolder(mode, { name, system: { type, tier } }) {
     const last = type === "colossus" ? name : `Tier ${tier}`;
     return ensureFolder("Actor", [modeFolder(mode), typeFolder(mode, type), { name: last }]);
