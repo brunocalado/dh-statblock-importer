@@ -203,7 +203,7 @@ export class StatblockExporter extends HandlebarsApplicationMixin(ApplicationV2)
             } else if (this._droppedItem?.type === "community") {
                 statblock = await this._formatCommunity(this._droppedItem);
             } else if (this._droppedActor?.type === "adversary") {
-                statblock = this._formatAdversary(this._droppedActor);
+                statblock = await this._formatAdversary(this._droppedActor);
             } else if (this._droppedActor?.type === "environment") {
                 statblock = await this._formatEnvironment(this._droppedActor);
             }
@@ -215,133 +215,141 @@ export class StatblockExporter extends HandlebarsApplicationMixin(ApplicationV2)
     }
 
     /**
-     * Format an adversary actor to statblock text
+     * Format an adversary actor to statblock text. The framework of a Colossus brings its segments with it.
      * @param {Actor} actor
-     * @returns {string}
+     * @returns {Promise<string>}
      */
-    _formatAdversary(actor) {
+    async _formatAdversary(actor) {
+        const { type, typeData } = actor.system;
+        if (type !== "colossus") return this._formatSingleAdversary(actor);
+        if (typeData.role === "part") return this._formatSegment(actor);
+
+        // A segment whose actor was deleted comes back as null
+        const parts = (await typeData.fetchParts()).filter(p => p.actor);
+        return [this._formatFramework(actor, parts), ...parts.map(p => this._formatSegment(p.actor, p.quantity))].join("\n\n");
+    }
+
+    _formatSingleAdversary(actor) {
         const sys = actor.system;
-        const lines = [];
-        const actorName = actor.name;
+        const { hitPoints, stress } = sys.resources;
 
-        // Name (uppercase)
-        lines.push(actorName.toUpperCase());
+        const stats = [];
+        if (sys.difficulty) stats.push(`Difficulty: ${sys.difficulty}`);
+        stats.push(this._thresholdsText(sys.damageThresholds));
+        if (hitPoints.max) stats.push(`HP: ${hitPoints.max}`);
+        if (stress.max) stats.push(`Stress: ${stress.max}`);
 
-        // Tier and Type (special format for Horde)
-        const tier = sys.tier || 1;
-        const type = typeName(sys.type);
-        if (sys.type === "horde" && sys.typeData?.hordeHP) {
-            lines.push(`Tier ${tier} Horde (${sys.typeData.hordeHP}/HP)`);
-        } else {
-            lines.push(`Tier ${tier} ${type}`);
-        }
+        return [
+            ...this._adversaryHeader(actor),
+            ...this._tagLines(sys),
+            stats.join(" | "),
+            ...this._attackLines(actor),
+            ...this._experienceLines(sys),
+            ...this._adversaryFeatures(actor, "FEATURES")
+        ].join("\n");
+    }
 
-        // Description (strip HTML)
-        if (sys.description) {
-            const desc = this._stripHtml(sys.description, actorName);
-            if (desc) lines.push(desc);
-        }
+    /** What the whole Colossus shares. Difficulty and HP are left out, since only its segments have them. */
+    _formatFramework(actor, parts) {
+        const sys = actor.system;
+        const segments = parts.map(p => `${p.quantity || 1} ${p.actor.name}`);
+        const { max: stress } = sys.resources.stress;
+        return [
+            ...this._adversaryHeader(actor),
+            ...segments.length > 0 ? [`Segments: ${segments.join(", ")}`] : [],
+            ...this._tagLines(sys),
+            this._thresholdsText(sys.damageThresholds) + (stress ? ` | Stress: ${stress}` : ""),
+            ...this._attackLines(actor),
+            ...this._experienceLines(sys),
+            ...this._adversaryFeatures(actor, "FEATURES")
+        ].join("\n");
+    }
 
-        // Motives & Tactics
-        if (sys.motivesAndTactics) {
-            const motives = this._stripHtml(sys.motivesAndTactics, actorName);
-            if (motives) lines.push(`Motives & Tactics: ${motives}`);
-        }
+    /** A segment of a Colossus. Tier, Stress, thresholds and experiences are its framework's, so they are left out. */
+    _formatSegment(actor, quantity = 1) {
+        const { difficulty, resources, typeData, tags } = actor.system;
+        // On a linked token the prepared description is the framework's
+        const description = this._stripHtml(actor._source.system.description, actor.name);
+        return [
+            quantity > 1 ? `${actor.name} (${quantity})` : actor.name,
+            ...description ? [description] : [],
+            ...typeData.adjacentParts ? [`Adjacent Segments: ${typeData.adjacentParts}`] : [],
+            ...this._tagLines({ tags }),
+            `Difficulty: ${difficulty} | HP: ${resources.hitPoints.max || "None"}`,
+            ...this._attackLines(actor),
+            ...this._adversaryFeatures(actor)
+        ].join("\n");
+    }
 
-        // Tags. Their pools are the state of a fight, not part of the statblock.
-        const tags = Object.values(sys.tags);
-        if (tags.length > 0) lines.push(`Tags: ${tags.map(t => t.label).join(", ")}`);
+    /** Name, tier and type, description and motives. */
+    _adversaryHeader(actor) {
+        const sys = actor.system;
+        const type = sys.type === "horde" && sys.typeData?.hordeHP ? `Horde (${sys.typeData.hordeHP}/HP)` : typeName(sys.type);
+        const lines = [actor.name.toUpperCase(), `Tier ${sys.tier || 1} ${type}`];
 
-        // Stats line: Difficulty | HP | Stress | Thresholds
-        const statParts = [];
-        if (sys.difficulty) statParts.push(`Difficulty: ${sys.difficulty}`);
+        const description = this._stripHtml(sys.description, actor.name);
+        if (description) lines.push(description);
+        const motives = this._stripHtml(sys.motivesAndTactics, actor.name);
+        if (motives) lines.push(`Motives & Tactics: ${motives}`);
+        return lines;
+    }
 
-        // The system stores a missing threshold as 0; statblocks write it as "None" ("5/None"),
-        // and a minion, which has neither, as a bare "None".
-        const thresholds = sys.damageThresholds;
-        if (thresholds?.major || thresholds?.severe) {
-            statParts.push(`Thresholds: ${thresholds.major || "None"}/${thresholds.severe || "None"}`);
-        } else {
-            statParts.push("Thresholds: None");
-        }
+    /** The pools of the tags are the state of a fight, not part of the statblock. */
+    _tagLines({ tags }) {
+        const labels = Object.values(tags).map(t => t.label);
+        return labels.length > 0 ? [`Tags: ${labels.join(", ")}`] : [];
+    }
 
-        if (sys.resources?.hitPoints?.max) statParts.push(`HP: ${sys.resources.hitPoints.max}`);
-        if (sys.resources?.stress?.max) statParts.push(`Stress: ${sys.resources.stress.max}`);
+    /**
+     * The system stores a missing threshold as 0; statblocks write it as "None" ("5/None"), and a minion,
+     * which has neither, as a bare "None".
+     */
+    _thresholdsText({ major, severe }) {
+        return major || severe ? `Thresholds: ${major || "None"}/${severe || "None"}` : "Thresholds: None";
+    }
 
-        if (statParts.length > 0) {
-            lines.push(statParts.join(" | "));
-        }
+    /** ATK | Weapon Name: Range | Damage Type */
+    _attackLines(actor) {
+        const attack = actor.system.attack;
+        if (!attack) return [];
+        const parts = [];
 
-        // Attack line: ATK | Weapon Name: Range | Damage Type
-        const attack = sys.attack;
-        if (attack) {
-            const atkParts = [];
+        // System 2.10.4 made the bonus a formula string ("2", "-1", "2d4"), so sign it textually.
+        const bonus = String(attack.roll?.bonus ?? "").trim();
+        if (bonus) parts.push(`ATK: ${/^[+-]/.test(bonus) ? bonus : `+${bonus}`}`);
+        if (attack.name) parts.push(`${attack.name}: ${attack.range ? this._formatRange(attack.range) : ""}`);
 
-            // ATK bonus
-            // System 2.10.4 made the bonus a formula string ("2", "-1", "2d4"), so sign it textually.
-            if (attack.roll?.bonus !== undefined && attack.roll?.bonus !== null && attack.roll.bonus !== "") {
-                const bonus = String(attack.roll.bonus).trim();
-                atkParts.push(`ATK: ${/^[+-]/.test(bonus) ? bonus : "+" + bonus}`);
-            }
+        // Read the stored damage, not the prepared one: at half HP a horde's Horde effect swaps the
+        // prepared formula for "@system.typeData.hordeDamage", which is not a statblock value.
+        const damage = this._formatDamage(actor._source.system.attack?.damage?.main);
+        if (damage) parts.push(damage);
+        return parts.length > 0 ? [parts.join(" | ")] : [];
+    }
 
-            // Weapon name and range
-            if (attack.name) {
-                const range = attack.range ? this._formatRange(attack.range) : "";
-                atkParts.push(`${attack.name}: ${range}`);
-            }
+    _experienceLines({ experiences }) {
+        const texts = Object.values(experiences).map(({ name, value }) => `${name} ${value >= 0 ? "+" : ""}${value}`);
+        return texts.length > 0 ? [`Experience: ${texts.join(", ")}`] : [];
+    }
 
-            // Damage
-            // System 2.x moved the attack's HP damage from the `damage.parts` map into
-            // `damage.main`. DHBaseAction.migrateData strips `parts` when the actor loads,
-            // so a live actor never exposes it — reading `parts` here returned nothing.
-            // Read the stored damage, not the prepared one: at half HP a horde's Horde effect swaps the
-            // prepared formula for "@system.typeData.hordeDamage", which is not a statblock value.
-            const dmgStr = this._formatDamage(actor._source.system.attack?.damage?.main);
-            if (dmgStr) atkParts.push(dmgStr);
-
-            if (atkParts.length > 0) {
-                lines.push(atkParts.join(" | "));
-            }
-        }
-
-        // Experiences
-        const experiences = sys.experiences;
-        if (experiences && Object.keys(experiences).length > 0) {
-            const expStrs = Object.values(experiences).map(exp => {
-                const val = exp.value >= 0 ? `+${exp.value}` : `${exp.value}`;
-                return `${exp.name} ${val}`;
-            });
-            if (expStrs.length > 0) {
-                lines.push(`Experience: ${expStrs.join(", ")}`);
-            }
-        }
-
-        // Features
-        const features = actor.items.filter(i => i.type === "feature");
-        if (features.length > 0) {
-            lines.push("FEATURES");
-            for (const feature of features) {
-                let featureName = feature.name;
-                
-                // Logic to append Horde damage if actor is horde and feature is named "Horde".
-                // System 2.10 stores it as a formula in `typeData.hordeDamage` (was `damage.main.valueAlt`).
-                const hordeDamage = sys.typeData?.hordeDamage;
-                if (sys.type === "horde" && featureName.trim().toLowerCase() === "horde" && hordeDamage) {
-                    featureName = `Horde (${hordeDamage})`;
-                }
-
-                const featureForm = feature.system.featureForm || "passive";
-                const formLabel = featureForm.charAt(0).toUpperCase() + featureForm.slice(1);
-                // Resolve data lookups such as the system horde feature's
-                // @Lookup[@system.typeData.hordeDamage]; unresolved ones are left for _stripHtml.
-                const rawDesc = (feature.system.description || "").replace(/@Lookup\[@(system\.[^\]]+)\]/g,
-                    (match, path) => foundry.utils.getProperty(actor, path) ?? match);
-                const desc = this._stripHtml(this._markSecrets(rawDesc), actorName);
-                lines.push(`${featureName} - ${formLabel}: ${desc}`);
-            }
-        }
-
-        return lines.join("\n");
+    /**
+     * One "Name - Passive: text" line for each feature.
+     * @param {Actor} actor
+     * @param {string} [title] - The line above them; the segments of a Colossus have none
+     */
+    _adversaryFeatures(actor, title) {
+        const { type, typeData } = actor.system;
+        const lines = actor.items.filter(i => i.type === "feature").map(({ name, system }) => {
+            // System 2.10 stores the damage of a horde as a formula in `typeData.hordeDamage`; statblocks
+            // write it in the name of the feature.
+            const isHorde = type === "horde" && typeData?.hordeDamage && name.trim().toLowerCase() === "horde";
+            const label = isHorde ? `Horde (${typeData.hordeDamage})` : name;
+            // Resolve data lookups such as the system horde feature's
+            // @Lookup[@system.typeData.hordeDamage]; unresolved ones are left for _stripHtml.
+            const description = (system.description || "").replace(/@Lookup\[@(system\.[^\]]+)\]/g,
+                (match, path) => foundry.utils.getProperty(actor, path) ?? match);
+            return `${label} - ${(system.featureForm || "passive").capitalize()}: ${this._stripHtml(this._markSecrets(description), actor.name)}`;
+        });
+        return title && lines.length > 0 ? [title, ...lines] : lines;
     }
 
     /**
