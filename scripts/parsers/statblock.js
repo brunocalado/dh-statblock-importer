@@ -285,15 +285,15 @@ function readDamage(stat) {
     if (words.includes("mag") || words.includes("magical")) type.push("magical");
     if (type.length === 0) return null;
 
-    const value = { custom: { enabled: false, formula: "" }, flatMultiplier: 1, dice: "d6", bonus: null, multiplier: "flat" };
-    if (flat) {
-        value.custom = { enabled: true, formula: flat[1] };
-    } else {
-        value.flatMultiplier = dice[1] ? parseInt(dice[1], 10) : 1;
-        value.dice = `d${dice[2]}`;
-        if (dice[3]) value.bonus = parseInt(dice[3].replace(/\s/g, ""), 10);
-    }
-    return { value, type, applyTo: "hitPoints", includeBase: false, direct: false };
+    if (flat) return { type, value: { custom: { enabled: true, formula: flat[1] } } };
+    return {
+        type,
+        value: {
+            flatMultiplier: parseInt(dice[1] || 1, 10),
+            dice: `d${dice[2]}`,
+            bonus: dice[3] ? parseInt(dice[3].replace(/\s/g, ""), 10) : null
+        }
+    };
 }
 
 function readExperiences(stats) {
@@ -482,8 +482,7 @@ function completeFeature(feature, actorName, actorType) {
     if (pool) system.pools = [{ tag: poolTag }];
 
     // The prompt is left out: it speaks to the GM and describes no action
-    const actions = detectActionsInDescription(description, feature.name, poolTag);
-    if (Object.keys(actions).length > 0) system.actions = actions;
+    system.actions = detectActionsInDescription(description, feature.name, poolTag);
     return pool;
 }
 

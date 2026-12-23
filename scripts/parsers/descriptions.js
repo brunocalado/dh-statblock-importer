@@ -79,345 +79,96 @@ export function secretBlock(text) {
 }
 
 /**
- * Detects actions in a description text and returns an actions object.
- * This function is used by features, loot, consumables, weapons, armors, and domain cards.
- * @param {string} description - The description text to analyze
+ * An action keyed by its id. The system's schema fills every field not given here.
+ * @param {string} type
+ * @param {string} name
+ * @param {object} data
+ * @returns {Object<string, object>}
+ */
+export function action(type, name, data) {
+    const _id = foundry.utils.randomID();
+    return { [_id]: { _id, type, name, ...data } };
+}
+
+/** "Mark a Stress", "Spend 2 Fear" and the like: the resource, how the text asks for it and the action's name. */
+const COSTS = [
+    { key: "stress", pattern: /mark\s+(?:a\s+|(\d+)\s+)?stress/i, name: n => n === 1 ? "Mark Stress" : `Mark ${n} Stress` },
+    { key: "fear", pattern: /spend\s+(?:a\s+|(\d+)\s+)?fear/i, name: n => n === 1 ? "Spend Fear" : `Spend ${n} Fear` },
+    { key: "hope", pattern: /spend\s+(?:a\s+|(\d+)\s+)?hope/i, name: n => n === 1 ? "Spend a Hope" : `Spend ${n} Hope` }
+];
+
+/** "Spend a token from the Guahalan Pool" */
+const TOKEN_COST = {
+    pattern: /spend\s+(?:a|(\d+))\s+tokens?\s+from\s+the\s+.+?\s+Pool/i,
+    name: n => n === 1 ? "Spend Token" : `Spend ${n} Tokens`
+};
+
+const TRAITS = ["Strength", "Instinct", "Knowledge", "Finesse", "Presence", "Agility"];
+
+// Damage per occurrence: a formula only counts when it is directly followed by "[direct] [physical|magic] damage",
+// and type/direct come from that same phrase. Dice elsewhere in the text ("mark 1d4 Stress", "to 1d6 targets") are
+// not damage. Flat values ("12 direct magic damage") require an explicit type, because untyped numbers before
+// "damage" are usually thresholds ("for every 6 damage a PC deals").
+// "phy"/"mag" are accepted because the formatting prompt in the Instructions journal asks for them.
+const DAMAGE = /(?:\[\[\/r\s+)?(\d+d\d+(?:\s*[+-]\s*\d+)?)(?:\]\])?\s+(direct\s+)?(?:(phy(?:sical)?|mag(?:ic(?:al)?)?)\s+)?damage\b|(?<![\w+\-.])(\d+)\s+(direct\s+)?(phy(?:sical)?|mag(?:ic(?:al)?)?)\s+damage\b/gi;
+
+// "Countdown (6)", "Countdown (1d8)", "Countdown (Loop 1d6)", "Countdown (Decreasing 8)"
+const COUNTDOWN = /Countdown\s*\(\s*(?:(Loop|Increasing|Decreasing)\s+)?(\d+d\d+(?:\s*[+-]\s*\d+)?|\d+)\s*\)/gi;
+const LOOPING = { loop: "looping", increasing: "increasing", decreasing: "decreasing" };
+
+/**
+ * The actions a description asks for, keyed by id.
+ * @param {string} description
  * @param {string} itemName - Name of the item being built, used to label created countdowns
  * @param {string|null} poolTag - The tag of the token pool the feature draws on. Only an adversary's own feature
  *   has one: the action throws when used by an actor without that tag.
- * @returns {Object} - An object containing detected actions keyed by random IDs
+ * @returns {Object<string, object>}
  */
 export function detectActionsInDescription(description, itemName, poolTag = null) {
-    const detectedActions = {};
+    const actions = {};
 
-    // Detect "Spend a token from the Guahalan Pool" / "Spend 2 tokens from the Guahalan Pool"
-    const tokenMatch = poolTag && description.match(/spend\s+(?:a|(\d+))\s+tokens?\s+from\s+the\s+.+?\s+Pool/i);
-    if (tokenMatch) {
-        const tokenValue = tokenMatch[1] ? parseInt(tokenMatch[1], 10) : 1;
-        const actionId = foundry.utils.randomID(16);
-        detectedActions[actionId] = {
-            type: "effect",
-            _id: actionId,
-            systemPath: "actions",
-            baseAction: false,
-            description: "",
-            chatDisplay: true,
-            originItem: { type: "itemCollection" },
-            actionType: "action",
-            triggers: [],
-            areas: [],
-            cost: [{
-                scalable: false,
-                key: poolTag,
-                isTag: true,
-                value: tokenValue,
-                itemId: null,
-                step: null,
-                consumeOnSuccess: false
-            }],
-            uses: { value: null, max: "", recovery: null, consumeOnSuccess: false },
-            effects: [],
-            target: { type: "any", amount: null },
-            name: tokenValue === 1 ? "Spend Token" : `Spend ${tokenValue} Tokens`,
-            range: ""
-        };
+    const costs = poolTag ? [{ key: poolTag, isTag: true, ...TOKEN_COST }, ...COSTS] : COSTS;
+    for (const { pattern, name, ...cost } of costs) {
+        const match = description.match(pattern);
+        if (!match) continue;
+        const value = parseInt(match[1] ?? 1, 10);
+        Object.assign(actions, action("effect", name(value), { cost: [{ ...cost, value }] }));
     }
 
-    // Detect "Mark Stress" / "Mark a Stress" / "Mark 1 Stress" / "Mark 2 Stress"
-    const stressMatch = description.match(/mark\s+(a\s+|(\d+)\s+)?stress/i);
-    if (stressMatch) {
-        const stressValue = stressMatch[2] ? parseInt(stressMatch[2], 10) : 1;
-        const stressName = stressValue === 1 ? "Mark Stress" : `Mark ${stressValue} Stress`;
-        const actionId = foundry.utils.randomID(16);
-        detectedActions[actionId] = {
-            type: "effect",
-            _id: actionId,
-            systemPath: "actions",
-            baseAction: false,
-            description: "",
-            chatDisplay: true,
-            originItem: { type: "itemCollection" },
-            actionType: "action",
-            triggers: [],
-            areas: [],
-            cost: [{
-                scalable: false,
-                key: "stress",
-                value: stressValue,
-                itemId: null,
-                step: null,
-                consumeOnSuccess: false
-            }],
-            uses: { value: null, max: "", recovery: null, consumeOnSuccess: false },
-            effects: [],
-            target: { type: "any", amount: null },
-            name: stressName,
-            range: ""
-        };
+    for (const trait of TRAITS) {
+        if (!new RegExp(`${trait}\\s+Reaction\\s+Roll`, "i").test(description)) continue;
+        Object.assign(actions, action("attack", `${trait} Reaction Roll`, { save: { trait: trait.toLowerCase() } }));
     }
 
-    // Detect "Spend Fear" / "Spend a Fear" / "Spend 1 Fear" / "Spend 2 Fear"
-    const fearMatch = description.match(/spend\s+(a\s+|(\d+)\s+)?fear/i);
-    if (fearMatch) {
-        const fearValue = fearMatch[2] ? parseInt(fearMatch[2], 10) : 1;
-        const fearName = fearValue === 1 ? "Spend Fear" : `Spend ${fearValue} Fear`;
-        const actionId = foundry.utils.randomID(16);
-        detectedActions[actionId] = {
-            type: "effect",
-            _id: actionId,
-            systemPath: "actions",
-            baseAction: false,
-            description: "",
-            chatDisplay: true,
-            originItem: { type: "itemCollection" },
-            actionType: "action",
-            triggers: [],
-            areas: [],
-            cost: [{
-                scalable: false,
-                key: "fear",
-                value: fearValue,
-                itemId: null,
-                step: null,
-                consumeOnSuccess: false
-            }],
-            uses: { value: null, max: "", recovery: null, consumeOnSuccess: false },
-            effects: [],
-            target: { type: "any", amount: null },
-            name: fearName,
-            range: ""
-        };
-    }
-
-    // Detect "Spend Hope" / "Spend a Hope" / "Spend 1 Hope" / "Spend 2 Hope"
-    const hopeMatch = description.match(/spend\s+(a\s+|(\d+)\s+)?hope/i);
-    if (hopeMatch) {
-        const hopeValue = hopeMatch[2] ? parseInt(hopeMatch[2], 10) : 1;
-        const hopeName = hopeValue === 1 ? "Spend a Hope" : `Spend ${hopeValue} Hope`;
-        const actionId = foundry.utils.randomID(16);
-        detectedActions[actionId] = {
-            type: "effect",
-            _id: actionId,
-            systemPath: "actions",
-            baseAction: false,
-            description: "",
-            chatDisplay: true,
-            originItem: { type: "itemCollection" },
-            actionType: "action",
-            triggers: [],
-            areas: [],
-            cost: [{
-                scalable: false,
-                key: "hope",
-                value: hopeValue,
-                itemId: null,
-                step: null,
-                consumeOnSuccess: false
-            }],
-            uses: { value: null, max: "", recovery: null, consumeOnSuccess: false },
-            effects: [],
-            target: { type: "any", amount: null },
-            name: hopeName,
-            range: ""
-        };
-    }
-
-    // Detect "TRAIT Reaction Roll" patterns (e.g., "Strength Reaction Roll", "Agility Reaction Roll")
-    const traits = ["Strength", "Instinct", "Knowledge", "Finesse", "Presence", "Agility"];
-    for (const trait of traits) {
-        const reactionRollRegex = new RegExp(`${trait}\\s+Reaction\\s+Roll`, "i");
-        if (reactionRollRegex.test(description)) {
-            const actionId = foundry.utils.randomID(16);
-            detectedActions[actionId] = {
-                type: "attack",
-                _id: actionId,
-                systemPath: "actions",
-                baseAction: false,
-                description: "",
-                chatDisplay: true,
-                originItem: { type: "itemCollection" },
-                actionType: "action",
-                triggers: [],
-                areas: [],
-                cost: [],
-                uses: { value: null, max: "", recovery: null, consumeOnSuccess: false },
-                damage: {
-                    main: null,
-                    resources: {}
-                },
-                target: { type: "any", amount: null },
-                effects: [],
-                roll: {
-                    type: null,
-                    trait: null,
-                    difficulty: null,
-                    bonus: null,
-                    advState: "neutral",
-                    diceRolling: {
-                        multiplier: "prof",
-                        flatMultiplier: 1,
-                        dice: "d6",
-                        compare: null,
-                        treshold: null
-                    },
-                    useDefault: false
-                },
-                save: {
-                    trait: trait.toLowerCase(),
-                    difficulty: null,
-                    damageMod: "none"
-                },
-                name: `${trait} Reaction Roll`,
-                range: ""
-            };
-        }
-    }
-
-    // Detect "make an attack" / "make a standard attack" / "make an attack roll"
     if (/make\s+(an?\s+)?(standard\s+)?attack(\s+roll)?/i.test(description)) {
-        const actionId = foundry.utils.randomID(16);
-        detectedActions[actionId] = {
-            type: "attack",
-            _id: actionId,
-            systemPath: "actions",
-            baseAction: false,
-            description: "",
-            chatDisplay: true,
-            originItem: { type: "itemCollection" },
-            actionType: "action",
-            triggers: [],
-            areas: [],
-            cost: [],
-            uses: { value: null, max: "", recovery: null, consumeOnSuccess: false },
-            damage: {
-                main: null,
-                resources: {}
-            },
-            target: { type: "any", amount: null },
-            effects: [],
-            roll: {
-                type: "attack",
-                trait: null,
-                difficulty: null,
-                bonus: null,
-                advState: "neutral",
-                diceRolling: {
-                    multiplier: "prof",
-                    flatMultiplier: 1,
-                    dice: "d6",
-                    compare: null,
-                    treshold: null
-                },
-                useDefault: false
-            },
-            save: {
-                trait: null,
-                difficulty: null,
-                damageMod: "none"
-            },
-            name: "Attack",
-            range: ""
-        };
+        Object.assign(actions, action("attack", "Attack", { roll: { type: "attack" } }));
     }
 
-    // Detect damage per occurrence: a formula only counts when it is directly followed by
-    // "[direct] [physical|magic] damage", and type/direct come from that same phrase. Dice elsewhere
-    // in the text ("mark 1d4 Stress", "to 1d6 targets") are not damage.
-    // Flat values ("12 direct magic damage") require an explicit type, because untyped numbers
-    // before "damage" are usually thresholds ("for every 6 damage a PC deals").
-    // "phy"/"mag" are accepted because the formatting prompt in the Instructions journal asks for them.
-    const damageRegex = /(?:\[\[\/r\s+)?(\d+d\d+(?:\s*[+-]\s*\d+)?)(?:\]\])?\s+(direct\s+)?(?:(phy(?:sical)?|mag(?:ic(?:al)?)?)\s+)?damage\b|(?<![\w+\-.])(\d+)\s+(direct\s+)?(phy(?:sical)?|mag(?:ic(?:al)?)?)\s+damage\b/gi;
-
-    for (const match of description.matchAll(damageRegex)) {
+    for (const match of description.matchAll(DAMAGE)) {
         const formula = (match[1] ?? match[4]).replace(/\s+/g, "");
-        const isDirect = Boolean(match[2] ?? match[5]);
-        const damageType = /^mag/i.test(match[3] ?? match[6] ?? "") ? ["magical"] : ["physical"];
-
-        const actionId = foundry.utils.randomID(16);
-        detectedActions[actionId] = {
-            type: "damage",
-            _id: actionId,
-            systemPath: "actions",
-            baseAction: false,
-            description: "",
-            chatDisplay: true,
-            originItem: { type: "itemCollection" },
-            actionType: "action",
-            triggers: [],
-            areas: [],
-            cost: [],
-            uses: { value: null, max: "", recovery: null, consumeOnSuccess: false },
-            damage: {
-                main: {
-                    value: {
-                        custom: { enabled: true, formula: formula },
-                        multiplier: "flat",
-                        flatMultiplier: 1,
-                        dice: "d6",
-                        bonus: null
-                    },
-                    applyTo: "hitPoints",
-                    type: damageType,
-                    base: false,
-                    resultBased: false,
-                    valueAlt: {
-                        multiplier: "flat",
-                        flatMultiplier: 1,
-                        dice: "d6",
-                        bonus: null,
-                        custom: { enabled: false, formula: "" }
-                    },
-                    includeBase: false,
-                    direct: isDirect
-                },
-                resources: {}
-            },
-            target: { type: "any", amount: null },
-            effects: [],
-            name: `Damage (${formula})`,
-            range: ""
+        const main = {
+            type: [/^mag/i.test(match[3] ?? match[6] ?? "") ? "magical" : "physical"],
+            direct: Boolean(match[2] ?? match[5]),
+            value: { custom: { enabled: true, formula } }
         };
+        Object.assign(actions, action("damage", `Damage (${formula})`, { damage: { main } }));
     }
 
-    // Detect "Countdown (6)" / "Countdown (1d8)" / "Countdown (Loop 1d6)" / "Countdown (Decreasing 8)".
-    // Progression is left as "custom" (ticked manually): SRD wording for what ticks a countdown
-    // is too free-form to map onto the system's progression types reliably.
-    const countdownRegex = /Countdown\s*\(\s*(?:(Loop|Increasing|Decreasing)\s+)?(\d+d\d+(?:\s*[+-]\s*\d+)?|\d+)\s*\)/gi;
-    const loopingTypes = { loop: "looping", increasing: "increasing", decreasing: "decreasing" };
-
-    for (const match of description.matchAll(countdownRegex)) {
-        const actionId = foundry.utils.randomID(16);
-        detectedActions[actionId] = {
-            type: "countdown",
-            _id: actionId,
-            systemPath: "actions",
-            baseAction: false,
-            description: "",
-            chatDisplay: true,
-            originItem: { type: "itemCollection" },
-            actionType: "action",
-            triggers: [],
-            areas: [],
-            cost: [],
-            uses: { value: null, max: "", recovery: null, consumeOnSuccess: false },
+    // Progression is left as "custom", ticked by hand: SRD wording for what ticks a countdown is too free-form
+    // to map onto the system's progression types reliably
+    for (const match of description.matchAll(COUNTDOWN)) {
+        Object.assign(actions, action("countdown", "Start Countdown", {
             countdown: [{
                 name: itemName,
-                type: "encounter",
                 // null defers visibility to the system's "hide new countdowns" setting
                 hidden: null,
-                ownership: {},
                 progress: {
-                    looping: loopingTypes[match[1]?.toLowerCase()] ?? "noLooping",
-                    type: "custom",
-                    start: 1,
-                    current: 1,
+                    looping: LOOPING[match[1]?.toLowerCase()] ?? "noLooping",
                     startFormula: match[2].replace(/\s+/g, "")
                 }
-            }],
-            name: "Start Countdown",
-            range: ""
-        };
+            }]
+        }));
     }
 
-    return detectedActions;
+    return actions;
 }

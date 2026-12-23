@@ -303,7 +303,7 @@ export class StatblockImporter extends HandlebarsApplicationMixin(ApplicationV2)
              const part = data.attack?.damage?.main;
              if (part) {
                  const dmgVal = part.value;
-                 if (dmgVal.custom?.enabled && dmgVal.custom?.formula) {
+                 if (dmgVal.custom?.enabled) {
                      dmgDice = dmgVal.custom.formula;
                  } else if (dmgVal.dice) {
                      dmgDice = `${dmgVal.flatMultiplier > 1 ? dmgVal.flatMultiplier : ""}${dmgVal.dice}${dmgVal.bonus ? (dmgVal.bonus > 0 ? "+"+dmgVal.bonus : dmgVal.bonus) : ""}`;

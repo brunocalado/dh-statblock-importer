@@ -8,8 +8,7 @@
 
 import { RANGES } from "../constants.js";
 import { defaultImage, getFeatureIcon, resolveType } from "../helpers.js";
-import { TEMPLATES } from "../templates.js";
-import { detectActionsInDescription, extractSecretPrompt, secretBlock, wrapDiceRolls } from "./descriptions.js";
+import { action, detectActionsInDescription, extractSecretPrompt, secretBlock, wrapDiceRolls } from "./descriptions.js";
 
 /**
  * Parses feature format:
@@ -38,29 +37,18 @@ export function parseFeature(text) {
         lines.length > 1 ? lines.slice(1).join(" ") : "", false);
 
     // Wrap dice rolls in [[/r ]] format
-    let description = wrapDiceRolls(publicDesc);
+    const description = wrapDiceRolls(publicDesc);
 
-    const img = getFeatureIcon(featureForm);
-
-    // Detect actions in description
-    const detectedActions = detectActionsInDescription(description, name);
-
-    const result = {
+    return {
         name,
         type: "feature",
-        img,
+        img: getFeatureIcon(featureForm),
         system: {
-            featureForm: featureForm,
-            description: description + secretBlock(secret)
+            featureForm,
+            description: description + secretBlock(secret),
+            actions: detectActionsInDescription(description, name)
         }
     };
-
-    // Add detected actions if any were found
-    if (Object.keys(detectedActions).length > 0) {
-        result.system.actions = detectedActions;
-    }
-
-    return result;
 }
 
 /**
@@ -73,52 +61,11 @@ export function parseSimpleItem(text, type) {
     if (lines.length === 0) throw new Error("Empty item block");
 
     const name = lines[0];
-    let description = lines.length > 1 ? lines.slice(1).join(" ") : "";
+    const description = wrapDiceRolls(lines.slice(1).join(" "));
+    const actions = detectActionsInDescription(description, name);
+    if (type === "consumable") Object.assign(actions, action("effect", "Spend Use", { cost: [{ key: "quantity", value: 1 }] }));
 
-    // Wrap dice rolls in [[/r ]] format
-    description = wrapDiceRolls(description);
-
-    const img = defaultImage(type);
-
-    // Detect actions in description
-    const detectedActions = detectActionsInDescription(description, name);
-
-    // For consumables, use the template base and always add a "Spend Use" action
-    if (type === "consumable") {
-        const result = foundry.utils.deepClone(TEMPLATES.consumable);
-        result.name = name;
-        result.img = img;
-        result.system.description = description;
-
-        // Add detected actions
-        if (Object.keys(detectedActions).length > 0) {
-            result.system.actions = detectedActions;
-        }
-
-        // Always add a "Spend Use" action for consumables
-        const spendUseId = foundry.utils.randomID(16);
-        const spendUseAction = foundry.utils.deepClone(TEMPLATES.consumableActionSpendUse);
-        spendUseAction._id = spendUseId;
-        result.system.actions[spendUseId] = spendUseAction;
-
-        return result;
-    }
-
-    const result = {
-        name,
-        type,
-        img,
-        system: {
-            description: description
-        }
-    };
-
-    // Add detected actions if any were found
-    if (Object.keys(detectedActions).length > 0) {
-        result.system.actions = detectedActions;
-    }
-
-    return result;
+    return { name, type, img: defaultImage(type), system: { description, actions } };
 }
 
 /**
@@ -164,43 +111,27 @@ export function parseDomainCard(text) {
     }
     const recallCost = parseInt(costMatch[1], 10);
 
-    // Description is rest
-    let description = lines.length > 3 ? lines.slice(3).join(" ") : "";
-
-    // Wrap dice rolls in [[/r ]] format
-    description = wrapDiceRolls(description);
-
-    const img = defaultImage("domainCard", cardType);
-
-    // Detect actions in description
-    const detectedActions = detectActionsInDescription(description, name);
-
-    const result = {
+    const description = wrapDiceRolls(lines.slice(3).join(" "));
+    return {
         name,
         type: "domainCard",
-        img,
+        img: defaultImage("domainCard", cardType),
         system: {
-            description: description,
-            domain: domain,
-            recallCost: recallCost,
-            level: level,
-            type: cardType
+            description,
+            domain,
+            recallCost,
+            level,
+            type: cardType,
+            actions: detectActionsInDescription(description, name)
         }
     };
-
-    // Add detected actions if any were found
-    if (Object.keys(detectedActions).length > 0) {
-        result.system.actions = detectedActions;
-    }
-
-    return result;
 }
 
 // Trait, range, damage ("d8 phy", "1d8+3 mag/phy") and burden, in this order. The name is before, the feature after.
 const WEAPON_STATS = new RegExp([
     "(Agility|Finesse|Strength|Knowledge|Presence|Instinct)",
     "(Melee|Very Close|Close|Far|Very Far)",
-    "(\\d*d\\d+(?:[+-]\\d+)?\\s+\\S+)",
+    "(\\d*)d(\\d+)([+-]\\d+)?\\s+(\\S+)",
     "(One-Handed|Two-Handed)"
 ].join("\\s+"), "i");
 
@@ -214,7 +145,7 @@ export function parseWeapon(text) {
     const match = firstLine.match(WEAPON_STATS);
     if (!match) throw new Error("Invalid weapon format. Could not find sequence: Trait Range Damage Burden");
 
-    const [stats, trait, range, damage, burden] = match;
+    const [stats, trait, range, diceCount, dieSize, bonus, damageTypes, burden] = match;
     const name = firstLine.substring(0, match.index).trim();
     const featureText = firstLine.substring(match.index + stats.length).trim();
 
@@ -224,35 +155,48 @@ export function parseWeapon(text) {
     if (featureText) description += `<p><strong>${featureText}</strong></p>`;
     description = wrapDiceRolls(description);
 
-    // Start from the base data, which holds every field the parser does not set
-    const { type, system } = foundry.utils.deepClone(TEMPLATES.weapon);
-    system.tier = tier;
-    system.burden = burden.toLowerCase() === "one-handed" ? "oneHanded" : "twoHanded";
-    system.description = description;
-    system.attack.range = RANGES[range.toLowerCase()];
-    system.attack.roll.trait = trait.toLowerCase();
-    readWeaponDamage(damage, system.attack.damage.main);
-
     // "Attack" and "Damage" would repeat the weapon's own attack
     const actions = Object.entries(detectActionsInDescription(description, name))
-        .filter(([, action]) => action.name !== "Attack" && !action.name.startsWith("Damage"));
-    system.actions = Object.fromEntries(actions);
-    system.attack._id = foundry.utils.randomID();
+        .filter(([, { name }]) => name !== "Attack" && !name.startsWith("Damage"));
 
-    return { name, type, img: defaultImage("weapon"), system, featureText };
-}
-
-/** Writes damage such as "2d8+3 phy/mag" into the weapon's main damage. */
-function readWeaponDamage(text, main) {
-    const match = text.match(/^(\d*)d(\d+)([+-]\d+)?\s+(.+)$/i);
-    if (!match) return;
-    main.type = match[4].toLowerCase().split("/")
-        .flatMap(t => t.includes("phy") ? "physical" : t.includes("mag") ? "magical" : []);
-    Object.assign(main.value, {
-        dice: `d${match[2]}`,
-        flatMultiplier: match[1] ? parseInt(match[1], 10) : 1,
-        bonus: match[3] ? parseInt(match[3], 10) : null
-    });
+    return {
+        name,
+        type: "weapon",
+        img: defaultImage("weapon"),
+        system: {
+            tier,
+            description,
+            burden: burden.toLowerCase() === "one-handed" ? "oneHanded" : "twoHanded",
+            actions: Object.fromEntries(actions),
+            // The attack a new weapon has in the system, with what was read from the text. The schema only uses
+            // its own default when there is no attack at all, so the parts it would set are written here.
+            attack: {
+                _id: foundry.utils.randomID(),
+                type: "attack",
+                name: "Attack",
+                img: "icons/skills/melee/blood-slash-foam-red.webp",
+                baseAction: true,
+                chatDisplay: false,
+                systemPath: "attack",
+                range: RANGES[range.toLowerCase()],
+                target: { type: "any", amount: 1 },
+                roll: { type: "attack", trait: trait.toLowerCase() },
+                damage: {
+                    main: {
+                        type: damageTypes.toLowerCase().split("/")
+                            .flatMap(t => t.includes("phy") ? "physical" : t.includes("mag") ? "magical" : []),
+                        value: {
+                            multiplier: "prof",
+                            flatMultiplier: parseInt(diceCount || 1, 10),
+                            dice: `d${dieSize}`,
+                            bonus: bonus ? parseInt(bonus, 10) : null
+                        }
+                    }
+                }
+            }
+        },
+        featureText
+    };
 }
 
 /** Weapons and armor may start with "Tier X", which is 1 when missing. The lines after the first describe the item. */
@@ -292,50 +236,24 @@ export function parseArmor(text) {
     // Name is everything before the thresholds
     const name = firstLine.substring(0, match.index).trim();
 
-    // Build description: Feature (if exists and not "—") + description lines
-    let fullDescription = "";
+    let description = "";
+    if (featureText && featureText !== "—" && featureText !== "-") description += `<p><strong>${featureText}</strong></p>`;
+    if (descriptionLines.length > 0) description += `<p>${descriptionLines.join(" ")}</p>`;
+    description = wrapDiceRolls(description);
 
-    // Parse feature if it's not empty or just a dash
-    if (featureText && featureText !== "—" && featureText !== "-") {
-        fullDescription += `<p><strong>${featureText}</strong></p>`;
-    }
-
-    if (descriptionLines.length > 0) {
-        fullDescription += `<p>${descriptionLines.join(" ")}</p>`;
-    }
-
-    // Wrap dice rolls in [[/r ]] format
-    fullDescription = wrapDiceRolls(fullDescription);
-
-    // Detect actions in description
-    const detectedActions = detectActionsInDescription(fullDescription, name);
-
-    // --- RESULT ---
-    const result = {
+    return {
         name,
         type: "armor",
         img: defaultImage("armor"),
         system: {
-            tier: tier,
-            armor: {
-                current: 0,
-                max: baseScore
-            },
-            baseThresholds: {
-                major: major,
-                severe: severe
-            },
-            description: fullDescription
+            tier,
+            armor: { max: baseScore },
+            baseThresholds: { major, severe },
+            description,
+            actions: detectActionsInDescription(description, name)
         },
         featureText
     };
-
-    // Add detected actions if any were found
-    if (Object.keys(detectedActions).length > 0) {
-        result.system.actions = detectedActions;
-    }
-
-    return result;
 }
 
 /**
