@@ -6,17 +6,22 @@
  * it under the terms of the GNU General Public License version 3.
  */
 
-import { MODULE_ID } from "../constants.js";
+import { MODULE_ID, RANGES } from "../constants.js";
 import { errorLog, getFeatureIcon, resolveType, typeName } from "../helpers.js";
 import { detectActionsInDescription, extractSecretPrompt, secretBlock, wrapDiceRolls } from "./descriptions.js";
 
-const RANGES = { "very close": "veryClose", "close": "close", "far": "far", "melee": "melee", "very far": "veryFar" };
+/**
+ * @typedef {object} ParsedFeature
+ * @property {object} data - Item data
+ * @property {boolean} fromCompendium
+ */
 
 /**
  * Reads the statblock of an adversary or an environment.
  * @param {string} text
  * @param {"adversary"|"environment"} actorType
- * @returns {Promise<{name: string, systemData: object, items: object[], actorType: string}>}
+ * @returns {Promise<{name: string, system: object, items: ParsedFeature[], potentialAdversaries: object[]}>}
+ *   `potentialAdversaries` lists every adversary an environment names and whether a compendium has it
  */
 export async function parseStatblock(text, actorType) {
     const lines = text.split(/\r?\n/).map(l => l.trim()).filter(l => l.length > 0);
@@ -25,13 +30,15 @@ export async function parseStatblock(text, actorType) {
     const name = lines[0];
     const { header, features } = splitSections(lines);
     const fields = readHeader(header, actorType);
-    const systemData = actorType === "environment" ? await environmentSystem(fields) : adversarySystem(fields);
+    const { system, potentialAdversaries = [] } = actorType === "environment"
+        ? await readEnvironment(fields)
+        : { system: adversarySystem(fields) };
     const { items, pools } = await readFeatures(features, name, actorType);
 
-    if (actorType === "adversary") systemData.tags = { ...tagsFromFeatures(items), ...pools, ...fields.tags };
-    if (systemData.type === "horde") addHordeFeature(systemData, items);
+    if (actorType === "adversary") system.tags = { ...tagsFromFeatures(items), ...pools, ...fields.tags };
+    if (system.type === "horde") addHordeFeature(system, items);
 
-    return { name, systemData, items, actorType };
+    return { name, system, items, potentialAdversaries };
 }
 
 /* -------------------------------------------- */
@@ -117,10 +124,10 @@ function readType(rawType, actorType) {
     return { type };
 }
 
-function readDifficulty(stats, systemData) {
+function readDifficulty(stats, system) {
     for (const stat of stats) {
         const match = stat.match(/Diffi\s*culty:\s*(\d+)/i);
-        if (match) systemData.difficulty = parseInt(match[1], 10);
+        if (match) system.difficulty = parseInt(match[1], 10);
     }
 }
 
@@ -128,40 +135,41 @@ function readDifficulty(stats, systemData) {
 /* Environments                                */
 /* -------------------------------------------- */
 
-async function environmentSystem({ tierLine, text, stats }) {
-    const systemData = { ...tierLine };
-    if (text.description.length > 0) systemData.description = text.description.join(" ");
-    if (text.impulses.length > 0) systemData.impulses = text.impulses.join(" ");
+async function readEnvironment({ tierLine, text, stats }) {
+    const system = { ...tierLine };
+    let potentialAdversaries;
+    if (text.description.length > 0) system.description = text.description.join(" ");
+    if (text.impulses.length > 0) system.impulses = text.impulses.join(" ");
     if (text.potential.length > 0) {
-        systemData.notes = text.potential.join(" ");
-        const { found, preview } = await findPotentialAdversaries(systemData.notes);
-        // Store preview details for display (not saved to actor)
-        systemData._potentialAdvPreview = preview;
-        if (Object.keys(found).length > 0) systemData.potentialAdversaries = found;
+        system.notes = text.potential.join(" ");
+        const { groups, named } = await findPotentialAdversaries(system.notes);
+        if (Object.keys(groups).length > 0) system.potentialAdversaries = groups;
+        potentialAdversaries = named;
     }
-    readDifficulty(stats, systemData);
-    return systemData;
+    readDifficulty(stats, system);
+    return { system, potentialAdversaries };
 }
 
 /**
  * Looks up the adversaries an environment names in the selected compendiums.
  * @param {string} text
- * @returns {Promise<{found: object, preview: {name: string, label: string, found: boolean}[]}>}
+ * @returns {Promise<{groups: object, named: {name: string, label: string, found: boolean}[]}>} `groups` is
+ *   what the actor stores: the adversaries found, by group
  */
 async function findPotentialAdversaries(text) {
     const uuids = await adversaryUuids();
-    const found = {};
-    const preview = [];
+    const groups = {};
+    const named = [];
     for (const [label, names] of potentialGroups(text)) {
         const adversaries = [];
         for (const name of names) {
             const uuid = uuids.get(name.toLowerCase());
             if (uuid) adversaries.push(uuid);
-            preview.push({ name, label, found: Boolean(uuid) });
+            named.push({ name, label, found: Boolean(uuid) });
         }
-        if (adversaries.length > 0) found[foundry.utils.randomID()] = { label, adversaries };
+        if (adversaries.length > 0) groups[foundry.utils.randomID()] = { label, adversaries };
     }
-    return { found, preview };
+    return { groups, named };
 }
 
 /**
@@ -200,13 +208,13 @@ async function adversaryUuids() {
 /* -------------------------------------------- */
 
 function adversarySystem({ tierLine, text, stats }) {
-    const systemData = { ...tierLine };
-    if (text.description.length > 0) systemData.description = text.description.join(" ");
-    if (text.motives.length > 0) systemData.motivesAndTactics = text.motives.join(" ");
-    systemData.resources = { hitPoints: { value: 0 }, stress: { value: 0 } };
-    systemData.attack = readAttack(stats);
-    systemData.experiences = readExperiences(stats);
-    readDifficulty(stats, systemData);
+    const system = { ...tierLine };
+    if (text.description.length > 0) system.description = text.description.join(" ");
+    if (text.motives.length > 0) system.motivesAndTactics = text.motives.join(" ");
+    system.resources = { hitPoints: { value: 0 }, stress: { value: 0 } };
+    system.attack = readAttack(stats);
+    system.experiences = readExperiences(stats);
+    readDifficulty(stats, system);
 
     for (const stat of stats) {
         // Statblocks write a missing threshold as "None": "5/None" for an adversary with no Severe
@@ -214,16 +222,16 @@ function adversarySystem({ tierLine, text, stats }) {
         const thresholdsMatch = stat.match(/Thresholds:\s*(?:(\d+|none)\s*\/\s*(\d+|none)|none\b)/i);
         if (thresholdsMatch) {
             const threshold = (value) => parseInt(value, 10) || 0;
-            systemData.damageThresholds = { major: threshold(thresholdsMatch[1]), severe: threshold(thresholdsMatch[2]) };
+            system.damageThresholds = { major: threshold(thresholdsMatch[1]), severe: threshold(thresholdsMatch[2]) };
         }
 
         const hpMatch = stat.match(/HP:\s*(\d+)/i);
-        if (hpMatch) systemData.resources.hitPoints.max = parseInt(hpMatch[1], 10);
+        if (hpMatch) system.resources.hitPoints.max = parseInt(hpMatch[1], 10);
 
         const stressMatch = stat.match(/Stress:\s*(\d+)/i);
-        if (stressMatch) systemData.resources.stress.max = parseInt(stressMatch[1], 10);
+        if (stressMatch) system.resources.stress.max = parseInt(stressMatch[1], 10);
     }
-    return systemData;
+    return system;
 }
 
 /**
@@ -307,17 +315,17 @@ function readExperiences(stats) {
  * when an existing actor's type changes, so an actor created directly as a horde needs it supplied.
  * Mirrors the feature built in DhpAdversary#_onUpdate and replaces the plain "Horde (XdY)" text feature.
  */
-function addHordeFeature(systemData, items) {
-    systemData.typeData ??= { type: "horde" };
+function addHordeFeature(system, items) {
+    system.typeData ??= { type: "horde" };
 
-    const hordeIndex = items.findIndex(i => /^Horde\s*(\(.+\))?$/i.test(i.name));
+    const hordeIndex = items.findIndex(({ data }) => /^Horde\s*(\(.+\))?$/i.test(data.name));
     if (hordeIndex !== -1) {
-        const diceMatch = items[hordeIndex].name.match(/^Horde\s*\(\s*(\d+)d(\d+)([+-]\d+)?\s*\)$/i);
-        if (diceMatch) systemData.typeData.hordeDamage = `${diceMatch[1]}d${diceMatch[2]}${diceMatch[3] ?? ""}`;
+        const diceMatch = items[hordeIndex].data.name.match(/^Horde\s*\(\s*(\d+)d(\d+)([+-]\d+)?\s*\)$/i);
+        if (diceMatch) system.typeData.hordeDamage = `${diceMatch[1]}d${diceMatch[2]}${diceMatch[3] ?? ""}`;
         items.splice(hordeIndex, 1);
     }
 
-    items.push({
+    const data = {
         name: "Horde",
         type: "feature",
         img: getFeatureIcon("passive"),
@@ -325,10 +333,7 @@ function addHordeFeature(systemData, items) {
             featureForm: "passive",
             description: "When the @Lookup[@name] have marked half or more of their HP, their standard attack deals @Lookup[@system.typeData.hordeDamage] @Lookup[@system.attackDamageType] damage instead."
         },
-        flags: {
-            [CONFIG.DH.id]: { [CONFIG.DH.FLAGS.actorFlags.hordeFeature]: true },
-            dhImporter: { isCompendium: false }
-        },
+        flags: { [CONFIG.DH.id]: { [CONFIG.DH.FLAGS.actorFlags.hordeFeature]: true } },
         effects: [{
             name: "Horde",
             img: "icons/magic/movement/chevrons-down-yellow.webp",
@@ -354,7 +359,8 @@ function addHordeFeature(systemData, items) {
                 }]
             }
         }]
-    });
+    };
+    items.push({ data, fromCompendium: false });
 }
 
 /* -------------------------------------------- */
@@ -363,7 +369,7 @@ function addHordeFeature(systemData, items) {
 
 /**
  * The feature items of a statblock. A feature found in the selected compendiums is taken from there.
- * @returns {Promise<{items: object[], pools: Object<string, {label: string}>}>} `pools` holds the tag of
+ * @returns {Promise<{items: ParsedFeature[], pools: Object<string, {label: string}>}>} `pools` holds the tag of
  *   each token pool the pasted features describe
  */
 async function readFeatures(lines, actorName, actorType) {
@@ -375,13 +381,13 @@ async function readFeatures(lines, actorName, actorType) {
         const found = matches && pickCompendiumFeature(matches, feature.system.description, actorName);
         const item = found && await loadCompendiumFeature(found.uuid, feature.name);
         if (item) {
-            items.push(item);
+            items.push({ data: item, fromCompendium: true });
             continue;
         }
 
         const pool = completeFeature(feature, actorName, actorType);
         if (pool) pools[feature.system.pools[0].tag] ??= { label: pool };
-        items.push(feature);
+        items.push({ data: feature, fromCompendium: false });
     }
     return { items, pools };
 }
@@ -424,8 +430,7 @@ function splitFeatures(lines, actorName) {
                 name: featureMatch[1].trim(),
                 type: "feature",
                 img: getFeatureIcon(featureForm),
-                system: { featureForm, description: description ? `<p>${description}</p>` : "" },
-                flags: { dhImporter: { isCompendium: false } }
+                system: { featureForm, description: description ? `<p>${description}</p>` : "" }
             });
             continue;
         }
@@ -451,7 +456,6 @@ async function loadCompendiumFeature(uuid, name) {
         const doc = await fromUuid(uuid);
         if (!doc) return null;
         const itemData = doc.toObject();
-        foundry.utils.mergeObject(itemData, { flags: { dhImporter: { isCompendium: true } } });
         if (game.settings.get(MODULE_ID, "featureIconOverrideCompendium")) {
             itemData.img = getFeatureIcon(itemData.system?.featureForm);
         }
@@ -556,12 +560,12 @@ function poolLabel(description, actorName) {
  * The tags the features read or spend tokens from: an action whose cost names a tag the actor lacks
  * throws when used. A compendium feature carries only the key, so its label comes from the provenance
  * recorded when the compendium was built.
- * @param {object[]} items
+ * @param {ParsedFeature[]} items
  * @returns {Object<string, {label: string}>}
  */
 function tagsFromFeatures(items) {
     const tags = {};
-    for (const { system, flags } of items) {
+    for (const { data: { system, flags } } of items) {
         const costs = Object.values(system.actions ?? {}).flatMap(action => action.cost ?? []);
         const keys = [...(system.pools ?? []).map(p => p.tag), ...costs.filter(c => c.isTag).map(c => c.key)];
         for (const key of keys) tags[key] = { label: flags?.importedFrom?.tags?.[key] ?? key.capitalize() };

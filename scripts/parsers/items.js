@@ -6,7 +6,7 @@
  * it under the terms of the GNU General Public License version 3.
  */
 
-import { MODULE_ID } from "../constants.js";
+import { MODULE_ID, RANGES } from "../constants.js";
 import { defaultImage, getFeatureIcon } from "../helpers.js";
 import { TEMPLATES } from "../templates.js";
 import { detectActionsInDescription, extractSecretPrompt, secretBlock, wrapDiceRolls } from "./descriptions.js";
@@ -198,170 +198,74 @@ export function parseDomainCard(text) {
     return result;
 }
 
+// Trait, range, damage ("d8 phy", "1d8+3 mag/phy") and burden, in this order. The name is before, the feature after.
+const WEAPON_STATS = new RegExp([
+    "(Agility|Finesse|Strength|Knowledge|Presence|Instinct)",
+    "(Melee|Very Close|Close|Far|Very Far)",
+    "(\\d*d\\d+(?:[+-]\\d+)?\\s+\\S+)",
+    "(One-Handed|Two-Handed)"
+].join("\\s+"), "i");
+
 /**
  * Parses Weapon format:
  * Line 1: Tier(opt) Name Trait Range Damage Burden Feature(opt)
  * Line 2+: Description
  */
 export function parseWeapon(text) {
-    const lines = text.split(/\r?\n/).map(l => l.trim()).filter(l => l.length > 0);
-    if (lines.length === 0) throw new Error("Empty weapon block");
+    const { tier, firstLine, descriptionLines } = readTierLine(text);
+    const match = firstLine.match(WEAPON_STATS);
+    if (!match) throw new Error("Invalid weapon format. Could not find sequence: Trait Range Damage Burden");
 
-    let firstLine = lines[0];
-    const descriptionLines = lines.length > 1 ? lines.slice(1) : [];
-
-    // 1. Extract Tier (optional)
-    let tier = 1;
-    const tierMatch = firstLine.match(/^Tier\s+(\d+)\s+/i);
-    if (tierMatch) {
-        tier = parseInt(tierMatch[1], 10);
-        firstLine = firstLine.substring(tierMatch[0].length); // Remove Tier X from start
-    }
-
-    // 2. Main Regex for: Trait | Range | Damage | Burden
-    // We look for this sequence. Everything before is Name. Everything after is Feature.
-    const traitRegex = "(Agility|Finesse|Strength|Knowledge|Presence|Instinct)";
-    const rangeRegex = "(Melee|Very Close|Close|Far|Very Far)";
-    const burdenRegex = "(One-Handed|Two-Handed)";
-    const damageRegex = "(\\d*d\\d+(?:[+-]\\d+)?\\s+\\S+)"; // e.g. "d8 phy" or "1d8+3 mag/phy"
-
-    // Composite regex: Trait -space- Range -space- Damage -space- Burden
-    const coreRegex = new RegExp(`${traitRegex}\\s+${rangeRegex}\\s+${damageRegex}\\s+${burdenRegex}`, "i");
-    
-    const match = firstLine.match(coreRegex);
-
-    if (!match) {
-        throw new Error("Invalid weapon format. Could not find sequence: Trait Range Damage Burden");
-    }
-
-    // Extract parts
-    const traitRaw = match[1];
-    const rangeRaw = match[2];
-    const damageRaw = match[3];
-    const burdenRaw = match[4];
-
-    // Name is everything before the match
+    const [stats, trait, range, damage, burden] = match;
     const name = firstLine.substring(0, match.index).trim();
-    
-    // Feature is everything after the match
-    const featureText = firstLine.substring(match.index + match[0].length).trim();
+    const featureText = firstLine.substring(match.index + stats.length).trim();
 
-    // Combine Description + Feature (description first, feature last)
-    let fullDescription = "";
-    if (descriptionLines.length > 0) fullDescription += `<p>${descriptionLines.join(" ")}</p>`;
-    if (featureText) fullDescription += `<p><strong>${featureText}</strong></p>`;
+    // The feature goes after the description
+    let description = "";
+    if (descriptionLines.length > 0) description += `<p>${descriptionLines.join(" ")}</p>`;
+    if (featureText) description += `<p><strong>${featureText}</strong></p>`;
+    description = wrapDiceRolls(description);
 
-    // Wrap dice rolls in [[/r ]] format
-    fullDescription = wrapDiceRolls(fullDescription);
-
-    // --- MAPPINGS ---
-    
-    // Trait -> Lowercase
-    const trait = traitRaw.toLowerCase();
-
-    // Range -> CamelCase
-    const rangeMap = {
-        "melee": "melee",
-        "very close": "veryClose",
-        "close": "close",
-        "far": "far",
-        "very far": "veryFar"
-    };
-    const range = rangeMap[rangeRaw.toLowerCase()] || "melee";
-
-    // Burden -> CamelCase
-    const burden = burdenRaw.toLowerCase() === "one-handed" ? "oneHanded" : "twoHanded";
-
-    // Damage Parsing
-    const damageParts = [];
-    const dmgParse = damageRaw.match(/^(\d*)d(\d+)([+-]\d+)?\s+(.+)$/);
-    
-    if (dmgParse) {
-        const flatMultStr = dmgParse[1]; // Empty means 1
-        const dieSize = `d${dmgParse[2]}`;
-        const bonusStr = dmgParse[3]; // +X or -X
-        const typeStr = dmgParse[4].toLowerCase(); // phy or phy/mag
-
-        const flatMultiplier = flatMultStr ? parseInt(flatMultStr, 10) : 1;
-        const bonus = bonusStr ? parseInt(bonusStr.replace(/\s/g, ""), 10) : null;
-
-        // Parse Types
-        const rawTypes = typeStr.split("/");
-        const types = [];
-        rawTypes.forEach(t => {
-            if (t.includes("phy")) types.push("physical");
-            if (t.includes("mag")) types.push("magical");
-        });
-
-        // Construct JSON Object
-        const damagePart = {
-            "type": types,
-            "value": {
-                "multiplier": "prof", // Default per JSON example, though weapons usually just use flat stats? Sticking to prompt.
-                "dice": dieSize,
-                "flatMultiplier": flatMultiplier,
-                "bonus": bonus,
-                "custom": { "enabled": false, "formula": "" }
-            },
-            "applyTo": "hitPoints",
-            "resultBased": false,
-            "valueAlt": { // Default boilerplate
-                "multiplier": "prof",
-                "flatMultiplier": 1,
-                "dice": "d6",
-                "bonus": null,
-                "custom": { "enabled": false, "formula": "" }
-            },
-            "base": false
-        };
-        damageParts.push(damagePart);
-    }
-
-    // Detect actions in description
-    const detectedActions = detectActionsInDescription(fullDescription, name);
-
-    // For weapons, remove "Attack" and "Damage" actions (they are redundant with the weapon's base attack)
-    for (const [id, action] of Object.entries(detectedActions)) {
-        if (action.name === "Attack" || action.name?.startsWith("Damage")) {
-            delete detectedActions[id];
-        }
-    }
-
-    // --- RESULT ---
     // Start from the base data, which holds every field the parser does not set
-    const result = foundry.utils.deepClone(TEMPLATES.weapon);
+    const { type, system } = foundry.utils.deepClone(TEMPLATES.weapon);
+    system.tier = tier;
+    system.burden = burden.toLowerCase() === "one-handed" ? "oneHanded" : "twoHanded";
+    system.description = description;
+    system.attack.range = RANGES[range.toLowerCase()];
+    system.attack.roll.trait = trait.toLowerCase();
+    readWeaponDamage(damage, system.attack.damage.main);
 
-    // Parsed fields
-    result.name = name;
-    result.img = defaultImage("weapon");
-    result.system.tier = tier;
-    result.system.burden = burden;
-    result.system.description = fullDescription;
+    // "Attack" and "Damage" would repeat the weapon's own attack
+    const actions = Object.entries(detectActionsInDescription(description, name))
+        .filter(([, action]) => action.name !== "Attack" && !action.name.startsWith("Damage"));
+    system.actions = Object.fromEntries(actions);
+    system.attack._id = foundry.utils.randomID();
 
-    // Attack overrides
-    result.system.attack._id = foundry.utils.randomID();
-    result.system.attack.range = range;
-    result.system.attack.roll.trait = trait;
+    return { name, type, img: defaultImage("weapon"), system, featureText };
+}
 
-    // Damage overrides, when the damage was understood
-    if (damageParts.length > 0) {
-        const parsed = damageParts[0];
-        const dmgPart = result.system.attack.damage.main;
-        dmgPart.type = parsed.type;
-        dmgPart.value.dice = parsed.value.dice;
-        dmgPart.value.flatMultiplier = parsed.value.flatMultiplier;
-        dmgPart.value.bonus = parsed.value.bonus;
-    }
+/** Writes damage such as "2d8+3 phy/mag" into the weapon's main damage. */
+function readWeaponDamage(text, main) {
+    const match = text.match(/^(\d*)d(\d+)([+-]\d+)?\s+(.+)$/);
+    if (!match) return;
+    main.type = match[4].toLowerCase().split("/")
+        .flatMap(t => t.includes("phy") ? "physical" : t.includes("mag") ? "magical" : []);
+    Object.assign(main.value, {
+        dice: `d${match[2]}`,
+        flatMultiplier: match[1] ? parseInt(match[1], 10) : 1,
+        bonus: match[3] ? parseInt(match[3], 10) : null
+    });
+}
 
-    // Add detected actions if any were found
-    if (Object.keys(detectedActions).length > 0) {
-        result.system.actions = detectedActions;
-    }
-
-    // Store featureText for +Code generator (will be removed before Item.create)
-    result._featureText = featureText;
-
-    return result;
+/** Weapons and armor may start with "Tier X", which is 1 when missing. The lines after the first describe the item. */
+function readTierLine(text) {
+    const [line, ...descriptionLines] = text.split(/\r?\n/).map(l => l.trim()).filter(l => l.length > 0);
+    const tierMatch = line.match(/^Tier\s+(\d+)\s+/i);
+    return {
+        tier: tierMatch ? parseInt(tierMatch[1], 10) : 1,
+        firstLine: tierMatch ? line.substring(tierMatch[0].length) : line,
+        descriptionLines
+    };
 }
 
 /**
@@ -372,22 +276,9 @@ export function parseWeapon(text) {
  * Tier 2 Improved Chainmail Armor 11 / 24 5 Heavy: −1 to Evasion
  */
 export function parseArmor(text) {
-    const lines = text.split(/\r?\n/).map(l => l.trim()).filter(l => l.length > 0);
-    if (lines.length === 0) throw new Error("Empty armor block");
+    const { tier, firstLine, descriptionLines } = readTierLine(text);
 
-    let firstLine = lines[0];
-    const descriptionLines = lines.length > 1 ? lines.slice(1) : [];
-
-    // 1. Extract Tier (optional)
-    let tier = 1;
-    const tierMatch = firstLine.match(/^Tier\s+(\d+)\s+/i);
-    if (tierMatch) {
-        tier = parseInt(tierMatch[1], 10);
-        firstLine = firstLine.substring(tierMatch[0].length);
-    }
-
-    // 2. Main Regex for: Thresholds (X / Y) and Base Score (Z)
-    // Pattern: Name ... X / Y Z [Feature]
+    // Thresholds (X / Y) and Base Score (Z). Pattern: Name ... X / Y Z [Feature]
     const thresholdRegex = /(\d+)\s*\/\s*(\d+)\s+(\d+)(?:\s+(.*))?$/;
     const match = firstLine.match(thresholdRegex);
 
@@ -437,16 +328,14 @@ export function parseArmor(text) {
                 severe: severe
             },
             description: fullDescription
-        }
+        },
+        featureText
     };
 
     // Add detected actions if any were found
     if (Object.keys(detectedActions).length > 0) {
         result.system.actions = detectedActions;
     }
-
-    // Store featureText for +Code generator (will be removed before Item.create)
-    result._featureText = featureText;
 
     return result;
 }

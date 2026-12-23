@@ -5,6 +5,7 @@
 - [Added] Adversary tags and token pools. Importing an adversary with a pool feature, such as the Guahalan Fang Lord, adds the tag and links the feature to its pool, with an action that spends a token. An optional "Tags:" line sets tags on any adversary, and Create Statblock writes it.
 - [Changed] An adversary statblock without an attack line creates an actor with no standard attack.
 - [Changed] "All Features" compendium rebuilt from the Daggerheart 2.14.1 adversaries. Counterspell, Drowning Embrace, Force Salvo, Hold Them Down, Nebulous Transformation and Necroplasmic pick up the system's corrections, and Pack Alpha and Adaptive Tactics use token pools.
+- [Fixed] Importing a single statblock or item opens its sheet. The check for it could never be true.
 
 # 0.4.0
 

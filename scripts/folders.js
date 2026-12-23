@@ -6,10 +6,12 @@
  * it under the terms of the GNU General Public License version 3.
  */
 
+import { MODULE_ID } from "./constants.js";
 import { typeName } from "./helpers.js";
+import { MODES } from "./modes.js";
 
 /** Folder Colors based on Adversary Type */
-export const TYPE_COLORS = {
+const TYPE_COLORS = {
     "Bruiser": "#4a0404",      // Deep Blood Red
     "Horde": "#0f3d0f",        // Dark Forest Green
     "Leader": "#5c4905",       // Dark Bronze/Brown
@@ -24,7 +26,7 @@ export const TYPE_COLORS = {
 };
 
 /** Folder Colors based on Environment Type */
-export const ENVIRONMENT_TYPE_COLORS = {
+const ENVIRONMENT_TYPE_COLORS = {
     "Event": "#4a0404",        // Deep Blood Red
     "Traversal": "#0f3d0f",    // Dark Forest Green
     "Exploration": "#5c4905",  // Dark Bronze/Brown
@@ -32,104 +34,50 @@ export const ENVIRONMENT_TYPE_COLORS = {
     "Unknown": "#333333"       // Dark Gray
 };
 
+const ITEM_ROOT = { name: "📦 Imported Items", color: "#052e00" };
+
 /**
- * Helper to ensure the folder hierarchy (Type -> Tier) exists inside the root folder.
+ * The last folder of a path, creating the ones that are missing.
+ * @param {"Actor"|"Item"} type
+ * @param {{name: string, color?: string}[]} path
+ * @returns {Promise<Folder>}
  */
-export async function ensureFolderHierarchy(rootFolder, type, tier, colorMap) {
-    const typeKey = type ? typeName(type) : "Unknown";
-    const color = colorMap[typeKey] || colorMap["Unknown"] || "#333333";
-
-    let typeFolder = game.folders.find(f => f.name === typeKey && f.type === "Actor" && f.folder?.id === rootFolder.id);
-    
-    if (!typeFolder) {
-        typeFolder = await Folder.create({
-            name: typeKey,
-            type: "Actor",
-            folder: rootFolder.id,
-            color: color,
-            sorting: "a"
-        });
+async function ensureFolder(type, path) {
+    let parent = null;
+    for (const { name, color } of path) {
+        // The first folder is looked up by name alone, so it is still found after a GM moves it into another
+        parent = game.folders.find(f => f.type === type && f.name === name && (!parent || f.folder?.id === parent.id))
+            ?? await Folder.implementation.create({ type, name, color, folder: parent?.id });
     }
-
-    const tierName = `Tier ${tier}`;
-    let tierFolder = game.folders.find(f => f.name === tierName && f.type === "Actor" && f.folder?.id === typeFolder.id);
-    
-    if (!tierFolder) {
-        tierFolder = await Folder.create({
-            name: tierName,
-            type: "Actor",
-            folder: typeFolder.id,
-            sorting: "a"
-        });
-    }
-
-    return tierFolder;
+    return parent;
 }
 
-/**
- * Helper to ensure the folder hierarchy for +Features mode exists.
- * Structure: 📦 Imported Items / ✨ {Adversary|Environment} Features / {ActorType} / {FeatureType}
- * @param {boolean} isEnvironment - Whether this is an environment or adversary
- * @param {string} actorType - The type of the actor (e.g., "bruiser", "leader", "event", "traversal")
- * @param {string} featureType - The type of the feature (e.g., "action", "reaction", "passive")
- * @param {Object} colorMap - The color map to use for folder colors
- * @returns {Folder} - The target folder for the feature
- */
-export async function ensureFeatureFolderHierarchy(isEnvironment, actorType, featureType, colorMap) {
-    // 1. Find or Create ROOT Item Folder
-    const rootName = "📦 Imported Items";
-    const rootColor = "#052e00";
+function modeFolder(mode) {
+    const { folderSetting, color } = MODES[mode];
+    return { name: game.settings.get(MODULE_ID, folderSetting), color };
+}
 
-    let rootFolder = game.folders.find(f => f.name === rootName && f.type === "Item");
-    if (!rootFolder) {
-        rootFolder = await Folder.create({ name: rootName, type: "Item", color: rootColor });
-    }
+function typeFolder(mode, type) {
+    const colors = mode === "environment" ? ENVIRONMENT_TYPE_COLORS : TYPE_COLORS;
+    const name = type ? typeName(type) : "Unknown";
+    return { name, color: colors[name] ?? colors.Unknown };
+}
 
-    // 2. Find or Create Category Folder (Adversary Features or Environment Features)
-    const categoryName = isEnvironment ? "✨ Environment Features" : "✨ Adversary Features";
-    const categoryColor = isEnvironment ? "#0f3d0f" : "#4a3d00";
+/** 📦 Imported Items / the folder of the mode */
+export function itemFolder(mode) {
+    return ensureFolder("Item", [ITEM_ROOT, modeFolder(mode)]);
+}
 
-    let categoryFolder = game.folders.find(f => f.name === categoryName && f.type === "Item" && f.folder?.id === rootFolder.id);
-    if (!categoryFolder) {
-        categoryFolder = await Folder.create({
-            name: categoryName,
-            type: "Item",
-            folder: rootFolder.id,
-            color: categoryColor
-        });
-    }
+/** The folder of the mode / type / tier */
+export function actorFolder(mode, { type, tier }) {
+    return ensureFolder("Actor", [modeFolder(mode), typeFolder(mode, type), { name: `Tier ${tier}` }]);
+}
 
-    // 3. If no actorType provided, return category folder
-    if (!actorType) return categoryFolder;
-
-    // 4. Find or Create Actor Type Folder
-    const typeKey = typeName(actorType);
-    const typeColor = colorMap[typeKey] || colorMap["Unknown"] || "#333333";
-
-    let typeFolder = game.folders.find(f => f.name === typeKey && f.type === "Item" && f.folder?.id === categoryFolder.id);
-    if (!typeFolder) {
-        typeFolder = await Folder.create({
-            name: typeKey,
-            type: "Item",
-            folder: categoryFolder.id,
-            color: typeColor
-        });
-    }
-
-    // 5. If no featureType provided, return type folder
-    if (!featureType) return typeFolder;
-
-    // 6. Find or Create Feature Type Folder (Action, Reaction, Passive)
-    const featureTypeKey = featureType.charAt(0).toUpperCase() + featureType.slice(1).toLowerCase();
-
-    let featureTypeFolder = game.folders.find(f => f.name === featureTypeKey && f.type === "Item" && f.folder?.id === typeFolder.id);
-    if (!featureTypeFolder) {
-        featureTypeFolder = await Folder.create({
-            name: featureTypeKey,
-            type: "Item",
-            folder: typeFolder.id
-        });
-    }
-
-    return featureTypeFolder;
+/** 📦 Imported Items / ✨ Adversary or Environment Features / type / Action, Reaction or Passive */
+export function featureFolder(mode, type, featureForm) {
+    const category = mode === "environment"
+        ? { name: "✨ Environment Features", color: "#0f3d0f" }
+        : { name: "✨ Adversary Features", color: "#4a3d00" };
+    if (!type) return ensureFolder("Item", [ITEM_ROOT, category]);
+    return ensureFolder("Item", [ITEM_ROOT, category, typeFolder(mode, type), { name: featureForm.capitalize() }]);
 }

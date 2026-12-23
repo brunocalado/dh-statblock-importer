@@ -16,6 +16,15 @@ export const FEATURE_ICON_DEFAULTS = {
     reaction: "icons/skills/melee/swords-parry-block-yellow.webp"
 };
 
+/** The system's range id for each range as a statblock writes it, in lower case. */
+export const RANGES = {
+    "melee": "melee",
+    "very close": "veryClose",
+    "close": "close",
+    "far": "far",
+    "very far": "veryFar"
+};
+
 /** The Instructions journal in this module's compendium. */
 export const INSTRUCTIONS_UUID = `Compendium.${MODULE_ID}.journal.JournalEntry.skE6HClujYrdKfKp`;
 

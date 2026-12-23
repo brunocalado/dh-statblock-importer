@@ -43,22 +43,23 @@ export function getFeatureIcon(featureForm) {
 }
 
 /**
- * Helper to determine the default image based on mode and subtype (actorType or item subType).
- * An adversary takes the portrait the GM chose for its homebrew type, if any.
+ * The image of an imported document when the GM picks none. An adversary takes the portrait chosen for its
+ * homebrew type, if any.
+ * @param {string} mode - Import mode
+ * @param {string} [type] - Adversary type or domain card type
+ * @returns {string}
  */
-export function defaultImage(mode, subtype = null, type = null) {
+export function defaultImage(mode, type) {
     if (mode === "loot") return "icons/containers/chest/chest-reinforced-steel-green.webp";
     if (mode === "consumable") return "icons/consumables/potions/potion-flask-corled-pink-red.webp";
     if (mode === "weapon") return "icons/weapons/swords/sword-guard-flanged-purple.webp";
     if (mode === "armor") return "icons/equipment/chest/breastplate-banded-leather-purple.webp";
+    if (mode === "environment") return "icons/environment/wilderness/cave-entrance.webp";
     if (mode === "domainCard") {
-        if (subtype === "grimoire") return "icons/sundries/books/book-embossed-spiral-purple-white.webp";
-        if (subtype === "ability") return "icons/magic/control/silhouette-hold-change-blue.webp";
-        if (subtype === "spell") return "icons/sundries/documents/document-symbol-triangle-pink.webp";
-        return "icons/sundries/scrolls/scroll-runed-blue.webp";
+        if (type === "grimoire") return "icons/sundries/books/book-embossed-spiral-purple-white.webp";
+        if (type === "ability") return "icons/magic/control/silhouette-hold-change-blue.webp";
+        return "icons/sundries/documents/document-symbol-triangle-pink.webp";
     }
-
-    if (subtype === "environment") return "icons/environment/wilderness/cave-entrance.webp";
 
     const typeImg = game.system.settings.homebrew.adversaryTypes[type]?.defaultImage.img;
     // The system fills this field with its own default icon, so that value means "not chosen"

@@ -9,11 +9,10 @@
 import { MODULE_ID, INSTRUCTIONS_UUID, INSTRUCTION_PAGES } from "./constants.js";
 import { StatblockConfig } from "./config.js";
 import { FeatureCodeDialog } from "./code-dialog.js";
-import { ENVIRONMENT_TYPE_COLORS, TYPE_COLORS, ensureFeatureFolderHierarchy, ensureFolderHierarchy } from "./folders.js";
+import { actorFolder, featureFolder, itemFolder } from "./folders.js";
 import { debugLog, defaultImage, errorLog, typeName } from "./helpers.js";
-import { extractFeatureFromText, parseArmor, parseDomainCard, parseFeature, parseSimpleItem, parseWeapon } from "./parsers/items.js";
-import { splitSimpleItems, splitStatblocks } from "./parsers/split.js";
-import { parseStatblock } from "./parsers/statblock.js";
+import { MODES } from "./modes.js";
+import { extractFeatureFromText } from "./parsers/items.js";
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 
@@ -152,30 +151,23 @@ export class StatblockImporter extends HandlebarsApplicationMixin(ApplicationV2)
       return StatblockImporter.#openInstructions("codeGenerator");
   }
 
-  static async _onValidate(event, target) {
-    const formElement = this.element;
-    const textarea = formElement.querySelector("textarea[name='statblockText']");
-    const modeSelect = formElement.querySelector("select[name='importMode']");
-    const previewBox = formElement.querySelector("#dh-importer-preview");
+  /** The pasted text and the import mode. */
+  #readForm() {
+    return {
+      text: this.element.querySelector("textarea[name='statblockText']").value.trim(),
+      mode: this.element.querySelector("select[name='importMode']").value
+    };
+  }
 
-    if (!textarea || !textarea.value.trim()) {
+  static async _onValidate(event, target) {
+    const { text, mode } = this.#readForm();
+    const previewBox = this.element.querySelector("#dh-importer-preview");
+    if (!text) {
       previewBox.innerHTML = `<p style="color:red">Please paste text to validate.</p>`;
       return;
     }
 
-    const text = textarea.value.trim();
-    const mode = modeSelect?.value || "adversary";
-    
-    // Determine parsing strategy
-    let blocks = [];
-    let isItemMode = (mode === "loot" || mode === "consumable" || mode === "weapon" || mode === "armor" || mode === "feature" || mode === "domainCard");
-
-    if (isItemMode) {
-        blocks = splitSimpleItems(text);
-    } else {
-        blocks = splitStatblocks(text);
-    }
-
+    const blocks = MODES[mode].split(text);
     const isMultiple = blocks.length > 1;
     let fullHtml = "";
 
@@ -188,19 +180,7 @@ export class StatblockImporter extends HandlebarsApplicationMixin(ApplicationV2)
       let result;
 
       try {
-        if (mode === "weapon") {
-            result = parseWeapon(block);
-        } else if (mode === "armor") {
-            result = parseArmor(block);
-        } else if (mode === "feature") {
-            result = parseFeature(block);
-        } else if (mode === "domainCard") {
-            result = parseDomainCard(block);
-        } else if (mode === "loot" || mode === "consumable") {
-            result = parseSimpleItem(block, mode);
-        } else {
-            result = await parseStatblock(block, mode);
-        }
+        result = await MODES[mode].parse(block, mode);
       } catch (error) {
         const firstLine = block.split(/\r?\n/)[0] || "Unknown";
         fullHtml += `<div class="dh-preview-item warning"><strong>#${blockIndex + 1} Error:</strong> ${error.message} (${firstLine})</div>`;
@@ -208,7 +188,7 @@ export class StatblockImporter extends HandlebarsApplicationMixin(ApplicationV2)
       }
 
       // --- HTML Generation for Preview ---
-      const defaultImg = result.img || defaultImage(mode, result.actorType, result.systemData?.type);
+      const defaultImg = result.img || defaultImage(mode, result.system.type);
       fullHtml += `<div class="dh-preview-entry">`;
       
       const labelPrefix = isMultiple ? `#${blockIndex + 1}: ` : "";
@@ -284,14 +264,14 @@ export class StatblockImporter extends HandlebarsApplicationMixin(ApplicationV2)
               fullHtml += `<div class="dh-preview-item success"><strong>Description:</strong><br><em style="font-size:0.9em">${descPreview}</em></div>`;
           }
       
-      } else if (isItemMode) {
+      } else if (mode === "loot" || mode === "consumable") {
           // SIMPLE ITEM PREVIEW
           fullHtml += show("Type", result.type);
           fullHtml += `<div class="dh-preview-item success"><strong>Description:</strong><br><em style="font-size:0.9em">${result.system.description}</em></div>`;
       } else {
           // ACTOR PREVIEW
-          const data = result.systemData;
-          const isEnvironment = result.actorType === "environment";
+          const data = result.system;
+          const isEnvironment = mode === "environment";
 
           fullHtml += show("Actor Type", isEnvironment ? "Environment" : "Adversary");
           fullHtml += show("Tier", data.tier);
@@ -358,7 +338,7 @@ export class StatblockImporter extends HandlebarsApplicationMixin(ApplicationV2)
              fullHtml += show("Impulses", impulsesPreview);
 
              // Potential Adversaries - show each actor with (Compendium) or (New), same style as features
-             const potAdvPreview = data._potentialAdvPreview || [];
+             const potAdvPreview = result.potentialAdversaries;
              if (potAdvPreview.length > 0) {
                  // Group by label for display
                  const byLabel = {};
@@ -390,9 +370,8 @@ export class StatblockImporter extends HandlebarsApplicationMixin(ApplicationV2)
           // Features - one per line with source indicator
           if (result.items?.length > 0) {
               fullHtml += `<div class="dh-preview-item success"><strong>Features (${result.items.length}):</strong></div>`;
-              for (const item of result.items) {
-                  const isCompendium = item.flags?.dhImporter?.isCompendium === true;
-                  const sourceTag = isCompendium ? '<span style="color:#48bb48">(Compendium)</span>' : '<span style="color:#ffaa00">(New)</span>';
+              for (const { data: item, fromCompendium } of result.items) {
+                  const sourceTag = fromCompendium ? '<span style="color:#48bb48">(Compendium)</span>' : '<span style="color:#ffaa00">(New)</span>';
                   fullHtml += `<div class="dh-preview-subitem">• ${item.name} ${sourceTag}</div>`;
               }
           } else {
@@ -423,328 +402,94 @@ export class StatblockImporter extends HandlebarsApplicationMixin(ApplicationV2)
   }
 
   static async _onParse(event, target) {
-    const formElement = this.element;
-    const textarea = formElement.querySelector("textarea[name='statblockText']");
-    const modeSelect = formElement.querySelector("select[name='importMode']");
-    const previewBox = formElement.querySelector("#dh-importer-preview");
-
-    if (!textarea || !textarea.value.trim()) {
+    const { text, mode } = this.#readForm();
+    if (!text) {
       ui.notifications.warn("Please paste some text first.");
       return;
     }
 
-    const text = textarea.value.trim();
-    const mode = modeSelect?.value || "adversary";
-    const isItemMode = (mode === "loot" || mode === "consumable" || mode === "weapon" || mode === "armor" || mode === "feature" || mode === "domainCard");
+    const { documentName, split, parse } = MODES[mode];
+    const blocks = split(text);
+    debugLog(`Starting import of ${blocks.length} objects (${mode})`);
+    const progress = blocks.length > 1
+      ? ui.notifications.info(`Importing... (0/${blocks.length})`, { progress: true })
+      : null;
 
-    let blocks = [];
-    if (isItemMode) {
-        blocks = splitSimpleItems(text);
-    } else {
-        blocks = splitStatblocks(text);
+    const created = [];
+    const results = [];
+    let failed = 0;
+    for (const [i, block] of blocks.entries()) {
+      progress?.update({ pct: (i + 1) / blocks.length, message: `Importing... (${i + 1}/${blocks.length})` });
+      try {
+        const result = await parse(block, mode);
+        const chosenImg = this.element.querySelector(`.dh-preview-img[data-idx="${i}"]`)?.getAttribute("src");
+        const doc = documentName === "Actor"
+          ? await StatblockImporter.#createActor(mode, result, chosenImg)
+          : await StatblockImporter.#createItem(mode, result, chosenImg);
+        if (doc) created.push(doc);
+        results.push(result);
+      } catch (error) {
+        failed++;
+        errorLog(`Failed to import block ${i + 1}`, error);
+      }
     }
 
-    const totalBlocks = blocks.length;
-    debugLog(`Starting import of ${totalBlocks} objects (${mode})`);
+    if (documentName === "Actor" && game.settings.get(MODULE_ID, "plusFeaturesEnabled")) {
+      progress?.update({ pct: 0.95, message: "Creating features..." });
+      await StatblockImporter.#createFeatures(mode, results);
+    }
+    progress?.update({ pct: 1, message: "Import complete!" });
 
-    const createdObjects = [];
-    const failedBlocks = [];
+    if (created.length > 0 && blocks.length > 1) ui.notifications.info(`Imported ${created.length} objects.`);
+    if (created.length === 1 && blocks.length === 1) created[0].sheet.render({ force: true });
 
-    // --- FOLDER SETUP ---
-    let targetFolder = null;
-
-    try {
-        if (isItemMode) {
-            // 1. Find or Create ROOT Item Folder (Fixed Name/Color)
-            const rootName = "📦 Imported Items";
-            const rootColor = "#052e00";
-            
-            let rootFolder = game.folders.find(f => f.name === rootName && f.type === "Item");
-            if (!rootFolder) {
-                rootFolder = await Folder.create({ name: rootName, type: "Item", color: rootColor });
-            }
-
-            // 2. Determine Subfolder Settings based on Mode
-            let settingKey = "";
-            let defaultName = "";
-            let color = "#333333";
-
-            if (mode === "loot") {
-                settingKey = "lootFolderName";
-                defaultName = "👑 Imported Loot";
-                color = "#5c4600";
-            } else if (mode === "consumable") {
-                settingKey = "consumableFolderName";
-                defaultName = "🧪 Imported Consumables";
-                color = "#750027";
-            } else if (mode === "weapon") {
-                settingKey = "weaponFolderName";
-                defaultName = "⚔️ Imported Weapons";
-                color = "#002b3d"; // Deep Blue/Teal
-            } else if (mode === "armor") {
-                settingKey = "armorFolderName";
-                defaultName = "🛡️ Imported Armors";
-                color = "#3d2b00"; // Bronze/Brown
-            } else if (mode === "feature") {
-                settingKey = "featureFolderName";
-                defaultName = "✨ Imported Features";
-                color = "#4a3d00"; // Gold/Yellow
-            } else if (mode === "domainCard") {
-                settingKey = "domainCardFolderName";
-                defaultName = "📜 Imported Domain Cards";
-                color = "#1e0047"; // Indigo/Purple
-            }
-
-            const subFolderName = game.settings.get(MODULE_ID,settingKey) || defaultName;
-            
-            // 3. Find or Create Subfolder (Parent = Root)
-            targetFolder = game.folders.find(f => f.name === subFolderName && f.type === "Item" && f.folder?.id === rootFolder.id);
-            if (!targetFolder) {
-                targetFolder = await Folder.create({ 
-                    name: subFolderName, 
-                    type: "Item", 
-                    color: color,
-                    folder: rootFolder.id // Set parent
-                });
-            }
-
-        } else {
-            // Actor Folder Logic (Existing)
-            const advName = game.settings.get(MODULE_ID, "adversaryFolderName");
-            const envName = game.settings.get(MODULE_ID, "environmentFolderName");
-            
-            if (mode === "environment") {
-                 let f = game.folders.find(f => f.name === envName && f.type === "Actor");
-                 if (!f) f = await Folder.create({ name: envName, type: "Actor", color: "#2a3d00" });
-                 targetFolder = f;
-            } else {
-                 let f = game.folders.find(f => f.name === advName && f.type === "Actor");
-                 if (!f) f = await Folder.create({ name: advName, type: "Actor", color: "#430047" });
-                 targetFolder = f;
-            }
-        }
-    } catch (error) {
-        errorLog("Failed to create/find folders", error);
-        return;
+    if (game.settings.get(MODULE_ID, "codeGeneratorEnabled")) {
+      const features = results.map(r => extractFeatureFromText(r.featureText)).filter(Boolean).map(f => ({ mode, ...f }));
+      if (features.length > 0) new FeatureCodeDialog({ features }).render({ force: true });
     }
 
-    const progressNotification = (blocks.length > 1)
-        ? ui.notifications.info(`Importing... (0/${totalBlocks})`, { progress: true })
-        : null;
-
-    // Accumulate features for batch creation (performance optimization)
-    const pendingFeatures = [];
-
-    // Accumulate features for +Code generator
-    const collectedCodeFeatures = [];
-    const codeGeneratorEnabled = game.settings.get(MODULE_ID, "codeGeneratorEnabled");
-
-    for (let i = 0; i < blocks.length; i++) {
-        const block = blocks[i];
-        if (progressNotification) {
-            progressNotification.update({ pct: (i + 1) / totalBlocks, message: `Importing... (${i + 1}/${totalBlocks})` });
-        }
-
-        try {
-            // Check for Custom Image in DOM
-            let finalImg = null;
-            if (previewBox) {
-                const imgEl = previewBox.querySelector(`.dh-preview-img[data-idx="${i}"]`);
-                if (imgEl) finalImg = imgEl.getAttribute("src");
-            }
-
-            if (isItemMode) {
-                let result;
-                if (mode === "weapon") {
-                    result = parseWeapon(block);
-                } else if (mode === "armor") {
-                    result = parseArmor(block);
-                } else if (mode === "feature") {
-                    result = parseFeature(block);
-                } else if (mode === "domainCard") {
-                    result = parseDomainCard(block);
-                } else {
-                    result = parseSimpleItem(block, mode);
-                }
-
-                // +Code: Extract and collect feature if enabled
-                if (codeGeneratorEnabled && (mode === "weapon" || mode === "armor") && result._featureText) {
-                    const extracted = extractFeatureFromText(result._featureText);
-                    if (extracted) {
-                        collectedCodeFeatures.push({
-                            mode: mode,
-                            label: extracted.label,
-                            description: extracted.description
-                        });
-                    }
-                }
-
-                // Remove internal property before creating item
-                delete result._featureText;
-
-                const itemData = {
-                    name: result.name,
-                    type: result.type,
-                    system: result.system,
-                    img: finalImg || result.img,
-                    folder: targetFolder?.id
-                };
-                const newItem = await Item.create(itemData);
-                if (newItem) createdObjects.push(newItem);
-
-            } else {
-                const result = await parseStatblock(block, mode);
-                
-                let actorFolder = targetFolder;
-                if (result.actorType === "environment") {
-                    actorFolder = await ensureFolderHierarchy(
-                        targetFolder,
-                        result.systemData.type,
-                        result.systemData.tier,
-                        ENVIRONMENT_TYPE_COLORS
-                    );
-                } else {
-                    actorFolder = await ensureFolderHierarchy(
-                        targetFolder, 
-                        result.systemData.type, 
-                        result.systemData.tier,
-                        TYPE_COLORS
-                    );
-                }
-
-                // Default if not custom
-                const defaultActorImg = defaultImage(mode, result.actorType, result.systemData.type);
-
-                // Remove preview-only properties before creating actor
-                const cleanSystemData = { ...result.systemData };
-                delete cleanSystemData._potentialAdvPreview;
-
-                // Determine portrait override for feature icon, if the matching option is active
-                const isEnvironment = result.actorType === "environment";
-                const usePortrait = game.settings.get(MODULE_ID, "featureIconSource") === "portrait";
-                const overrideCompendium = game.settings.get(MODULE_ID, "featureIconOverrideCompendium");
-                // Use the actor's actual portrait as the feature icon
-                const portraitImg = usePortrait ? (finalImg || defaultActorImg) : null;
-
-                // Apply portrait override to embedded items before actor creation
-                if (portraitImg && result.items?.length > 0) {
-                    for (const item of result.items) {
-                        if (item.flags?.dhImporter?.isCompendium !== true || overrideCompendium) {
-                            item.img = portraitImg;
-                        }
-                    }
-                }
-
-                const actorData = {
-                    name: result.name,
-                    type: result.actorType,
-                    system: cleanSystemData,
-                    items: result.items,
-                    folder: actorFolder?.id,
-                    img: finalImg || defaultActorImg
-                };
-
-                const newActor = await Actor.create(actorData);
-                if (newActor) createdObjects.push(newActor);
-
-                // +Features: Accumulate features for batch creation
-                const plusFeaturesEnabled = game.settings.get(MODULE_ID, "plusFeaturesEnabled");
-                if (plusFeaturesEnabled && result.items?.length > 0) {
-                    const colorMap = isEnvironment ? ENVIRONMENT_TYPE_COLORS : TYPE_COLORS;
-
-                    for (const featureItem of result.items) {
-                        // Skip compendium features (they already exist)
-                        if (featureItem.flags?.dhImporter?.isCompendium === true) continue;
-                        // The horde feature only works embedded in its horde actor (flag + effect reading typeData)
-                        if (featureItem.flags?.[CONFIG.DH.id]?.[CONFIG.DH.FLAGS.actorFlags.hordeFeature]) continue;
-
-                        // Determine feature type (action, reaction, passive)
-                        const featureType = featureItem.system?.featureForm || "passive";
-
-                        // Queue feature for batch creation
-                        pendingFeatures.push({
-                            featureItem,
-                            isEnvironment,
-                            actorType: result.systemData.type,
-                            featureType,
-                            colorMap,
-                            portraitImg
-                        });
-                    }
-                }
-            }
-
-        } catch (error) {
-            const firstLine = block.split(/\r?\n/)[0] || "Unknown";
-            failedBlocks.push({ index: i + 1, name: firstLine, error: error.message });
-            errorLog(`Failed to import block ${i + 1}`, error);
-        }
-    }
-
-    // Batch create all accumulated features
-    if (pendingFeatures.length > 0) {
-        if (progressNotification) {
-            progressNotification.update({ pct: 0.95, message: `Creating ${pendingFeatures.length} features...` });
-        }
-
-        try {
-            // Cache folders to avoid repeated lookups
-            const folderCache = new Map();
-
-            // Prepare all feature data with folder IDs
-            const featureDataArray = [];
-            for (const pending of pendingFeatures) {
-                const { featureItem, isEnvironment, actorType, featureType, colorMap, portraitImg } = pending;
-
-                // Create cache key for folder lookup
-                const cacheKey = `${isEnvironment}-${actorType}-${featureType}`;
-
-                // Get or create folder
-                let featureFolder = folderCache.get(cacheKey);
-                if (!featureFolder) {
-                    featureFolder = await ensureFeatureFolderHierarchy(
-                        isEnvironment,
-                        actorType,
-                        featureType,
-                        colorMap
-                    );
-                    folderCache.set(cacheKey, featureFolder);
-                }
-
-                featureDataArray.push({
-                    name: featureItem.name,
-                    type: featureItem.type,
-                    system: featureItem.system,
-                    // Portrait override takes priority; featureItem.img already reflects the icon settings
-                    img: portraitImg || featureItem.img,
-                    folder: featureFolder?.id
-                });
-            }
-
-            // Batch create all features at once
-            const createdFeatures = await Item.createDocuments(featureDataArray);
-            debugLog(`+Features: Batch created ${createdFeatures.length} features`);
-        } catch (batchError) {
-            errorLog(`+Features: Batch creation failed`, batchError);
-            ui.notifications.error(`Failed to create features in batch. Check console.`);
-        }
-    }
-
-    if (progressNotification) progressNotification.update({ pct: 1, message: "Import complete!" });
-
-    if (createdObjects.length > 0) {
-        if (blocks.length > 1) ui.notifications.info(`Imported ${createdObjects.length} objects.`);
-        if (createdObjects.length === 1 && !blocks.length > 1) createdObjects[0].sheet.render(true);
-    }
-
-    // +Code: Show feature code dialog if features were collected
-    if (collectedCodeFeatures.length > 0 && codeGeneratorEnabled) {
-        new FeatureCodeDialog({ features: collectedCodeFeatures }).render(true);
-    }
-
-    if (failedBlocks.length > 0) {
-        ui.notifications.warn(`Failed to import ${failedBlocks.length} items. Check console.`);
-    }
+    if (failed > 0) ui.notifications.warn(`Failed to import ${failed} items. Check console.`);
   }
 
+  static async #createItem(mode, { name, type, system, img }, chosenImg) {
+    const folder = await itemFolder(mode);
+    return Item.implementation.create({ name, type, system, img: chosenImg || img, folder: folder.id });
+  }
+
+  static async #createActor(mode, { name, system, items }, chosenImg) {
+    const img = chosenImg || defaultImage(mode, system.type);
+    if (game.settings.get(MODULE_ID, "featureIconSource") === "portrait") {
+      const overrideCompendium = game.settings.get(MODULE_ID, "featureIconOverrideCompendium");
+      for (const { data, fromCompendium } of items) {
+        if (!fromCompendium || overrideCompendium) data.img = img;
+      }
+    }
+    const folder = await actorFolder(mode, system);
+    return Actor.implementation.create({ name, type: mode, system, items: items.map(i => i.data), img, folder: folder.id });
+  }
+
+  /**
+   * +Features: also creates the pasted features of the imported actors as items of their own.
+   * @param {string} mode
+   * @param {object[]} results - What the parser returned for each imported actor
+   */
+  static async #createFeatures(mode, results) {
+    const features = [];
+    try {
+      for (const { system: { type }, items } of results) {
+        for (const { data, fromCompendium } of items) {
+          // The horde feature only works embedded in its horde actor (flag + effect reading typeData)
+          const isHorde = data.flags?.[CONFIG.DH.id]?.[CONFIG.DH.FLAGS.actorFlags.hordeFeature];
+          if (fromCompendium || isHorde) continue;
+          const folder = await featureFolder(mode, type, data.system.featureForm);
+          features.push({ name: data.name, type: data.type, system: data.system, img: data.img, folder: folder.id });
+        }
+      }
+      await Item.implementation.createDocuments(features);
+      debugLog(`+Features: Batch created ${features.length} features`);
+    } catch (error) {
+      errorLog("+Features: Batch creation failed", error);
+      ui.notifications.error("Failed to create features in batch. Check console.");
+    }
+  }
 }
