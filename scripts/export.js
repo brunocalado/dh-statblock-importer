@@ -248,6 +248,10 @@ export class StatblockExporter extends HandlebarsApplicationMixin(ApplicationV2)
             if (motives) lines.push(`Motives & Tactics: ${motives}`);
         }
 
+        // Tags. Their pools are the state of a fight, not part of the statblock.
+        const tags = Object.values(sys.tags);
+        if (tags.length > 0) lines.push(`Tags: ${tags.map(t => t.label).join(", ")}`);
+
         // Stats line: Difficulty | HP | Stress | Thresholds
         const statParts = [];
         if (sys.difficulty) statParts.push(`Difficulty: ${sys.difficulty}`);

@@ -815,6 +815,10 @@ export class StatblockImporter extends HandlebarsApplicationMixin(ApplicationV2)
                  ? (data.motivesAndTactics.length > 80 ? data.motivesAndTactics.substring(0, 80) + "..." : data.motivesAndTactics)
                  : null;
              fullHtml += show("Motives", motivesPreview);
+
+             // Most adversaries have no tag, so a missing one is not worth a warning
+             const tags = Object.values(data.tags);
+             if (tags.length > 0) fullHtml += show("Tags", tags.map(t => t.label).join(", "));
           } else {
              // ENVIRONMENT SPECIFIC FIELDS
              const impulsesPreview = data.impulses
@@ -1425,10 +1429,45 @@ export class StatblockImporter extends HandlebarsApplicationMixin(ApplicationV2)
    * This function is used by features, loot, consumables, weapons, armors, and domain cards.
    * @param {string} description - The description text to analyze
    * @param {string} itemName - Name of the item being built, used to label created countdowns
+   * @param {string|null} poolTag - The tag of the token pool the feature draws on. Only an adversary's own feature
+   *   has one: the action throws when used by an actor without that tag.
    * @returns {Object} - An object containing detected actions keyed by random IDs
    */
-  static detectActionsInDescription(description, itemName) {
+  static detectActionsInDescription(description, itemName, poolTag = null) {
       const detectedActions = {};
+
+      // Detect "Spend a token from the Guahalan Pool" / "Spend 2 tokens from the Guahalan Pool"
+      const tokenMatch = poolTag && description.match(/spend\s+(?:a|(\d+))\s+tokens?\s+from\s+the\s+.+?\s+Pool/i);
+      if (tokenMatch) {
+          const tokenValue = tokenMatch[1] ? parseInt(tokenMatch[1], 10) : 1;
+          const actionId = foundry.utils.randomID(16);
+          detectedActions[actionId] = {
+              type: "effect",
+              _id: actionId,
+              systemPath: "actions",
+              baseAction: false,
+              description: "",
+              chatDisplay: true,
+              originItem: { type: "itemCollection" },
+              actionType: "action",
+              triggers: [],
+              areas: [],
+              cost: [{
+                  scalable: false,
+                  key: poolTag,
+                  isTag: true,
+                  value: tokenValue,
+                  itemId: null,
+                  step: null,
+                  consumeOnSuccess: false
+              }],
+              uses: { value: null, max: "", recovery: null, consumeOnSuccess: false },
+              effects: [],
+              target: { type: "any", amount: null },
+              name: tokenValue === 1 ? "Spend Token" : `Spend ${tokenValue} Tokens`,
+              range: ""
+          };
+      }
 
       // Detect "Mark Stress" / "Mark a Stress" / "Mark 1 Stress" / "Mark 2 Stress"
       const stressMatch = description.match(/mark\s+(a\s+|(\d+)\s+)?stress/i);
@@ -2173,6 +2212,36 @@ export class StatblockImporter extends HandlebarsApplicationMixin(ApplicationV2)
   /**
    * Parses complex Actor Statblocks
    */
+  /**
+   * The tag of the token pool a feature draws on, or null. The book opens those features with "Pool." and
+   * names "the Guahalan Pool"; the name alone is not enough, since other text mentions "the GM's Fear Pool".
+   * @param {string} description
+   * @param {string} actorName - What `@Lookup[@name]` stands for: a pool is often named after its adversary
+   * @returns {string|null}
+   */
+  static poolLabel(description, actorName) {
+      if (!/^<p>\s*Pool\./.test(description)) return null;
+      return description.replaceAll("@Lookup[@name]", () => actorName)
+          .match(/\b[Tt]he\s+(\p{Lu}[\p{L}\d'’-]*(?:\s+\p{Lu}[\p{L}\d'’-]*)*)\s+Pool\b/u)?.[1] ?? null;
+  }
+
+  /**
+   * The tags the features read or spend tokens from: an action whose cost names a tag the actor lacks
+   * throws when used. A compendium feature carries only the key, so its label comes from the provenance
+   * recorded when the compendium was built.
+   * @param {object[]} items
+   * @returns {Object<string, {label: string}>}
+   */
+  static tagsFromFeatures(items) {
+      const tags = {};
+      for (const { system, flags } of items) {
+          const costs = Object.values(system.actions ?? {}).flatMap(action => action.cost ?? []);
+          const keys = [...(system.pools ?? []).map(p => p.tag), ...costs.filter(c => c.isTag).map(c => c.key)];
+          for (const key of keys) tags[key] = { label: flags?.importedFrom?.tags?.[key] ?? key.capitalize() };
+      }
+      return tags;
+  }
+
   static async parseStatblockData(text, forceActorType = null) {
       StatblockImporter.registerSettings();
 
@@ -2239,6 +2308,7 @@ export class StatblockImporter extends HandlebarsApplicationMixin(ApplicationV2)
       let potentialAdvBuffer = [];
       let captureState = "none"; 
       let statSegments = [];
+      const tags = {};
 
       const isStatLine = (line) => {
           if (line.match(/Diffi\s*culty:/i)) return true;
@@ -2297,6 +2367,15 @@ export class StatblockImporter extends HandlebarsApplicationMixin(ApplicationV2)
           if (line.startsWith("Potential Adversaries:")) {
               captureState = "potential";
               potentialAdvBuffer.push(line.replace("Potential Adversaries:", "").trim());
+              continue;
+          }
+
+          // Not in the book: tags are only on the actor's sheet, so the exporter writes them on a line of their own
+          const tagsMatch = actorType === "adversary" && line.match(/^Tags:\s*(.+)$/i);
+          if (tagsMatch) {
+              const labels = tagsMatch[1].split(",").map(t => t.trim()).filter(Boolean);
+              // The key is made as the system's own settings window makes it
+              for (const label of labels) tags[label.slugify()] = { label };
               continue;
           }
 
@@ -2582,8 +2661,15 @@ export class StatblockImporter extends HandlebarsApplicationMixin(ApplicationV2)
 
           currentFeature.system.description = finalDesc + StatblockImporter.secretBlock(secret);
 
+          const pool = actorType === "adversary" ? StatblockImporter.poolLabel(finalDesc, name) : null;
+          const poolTag = pool?.slugify();
+          if (pool) {
+              currentFeature.system.pools = [{ tag: poolTag }];
+              tags[poolTag] ??= { label: pool };
+          }
+
           // Detect actions in description and add them to system.actions; the prompt is left out
-          const detectedActions = StatblockImporter.detectActionsInDescription(finalDesc, currentFeature.name);
+          const detectedActions = StatblockImporter.detectActionsInDescription(finalDesc, currentFeature.name, poolTag);
 
           // Add detected actions to feature if any were found
           if (Object.keys(detectedActions).length > 0) {
@@ -2640,6 +2726,8 @@ export class StatblockImporter extends HandlebarsApplicationMixin(ApplicationV2)
           }
       }
       if (currentFeature) await pushCurrentFeature();
+
+      if (actorType === "adversary") systemData.tags = { ...StatblockImporter.tagsFromFeatures(items), ...tags };
 
       if (actorType === "adversary" && systemData.type === "horde") {
           systemData.typeData ??= { type: "horde" };

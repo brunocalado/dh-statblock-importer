@@ -170,6 +170,12 @@ function buildFeatures(adversaries, systemVersion) {
             }
             seen.add(dedupKey);
 
+            // A feature stores only the key of the tag whose pool it uses; the label is on the adversary, and
+            // the importer needs it to give an imported actor the same tag.
+            const costs = Object.values(item.system?.actions ?? {}).flatMap(action => action.cost ?? []);
+            const tagKeys = [...(item.system?.pools ?? []).map(p => p.tag), ...costs.filter(c => c.isTag).map(c => c.key)];
+            const tags = Object.fromEntries(tagKeys.map(key => [key, adversary.system.tags[key].label]));
+
             const _id = stableId("item", adversary._id, item._id);
             items.push({
                 _id,
@@ -189,7 +195,8 @@ function buildFeatures(adversaries, systemVersion) {
                         type: advType,
                         customTag: CUSTOM_TAG,
                         originalId: item._id,
-                        isSpecialCase
+                        isSpecialCase,
+                        ...(tagKeys.length > 0 && { tags })
                     }
                 },
                 _stats: stats,
