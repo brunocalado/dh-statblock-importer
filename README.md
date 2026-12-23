@@ -24,9 +24,11 @@ Everything you import goes into folders, one per kind of content.
 
 Features get an icon for their type, Passive, Action or Reaction, so a sheet shows which features are passive or reactions without opening them.
 
+With **+Features** turned on in the importer window, the features of a pasted adversary or environment are also created as separate items, ready to be used on other actors.
+
 ## Turning an actor back into text
 
-The exporter writes a statblock from your homebrew. Drop an adversary, environment, class, ancestry or community into it and copy the text. Open it with **Create Statblock** in the Daggerheart Menu, or with this macro:
+The exporter writes a statblock from your homebrew. Drop an adversary, environment, class, ancestry or community into it and copy the text. A Colossus is written with all its segments, and a segment can also be written on its own. Open it with **Create Statblock** in the Daggerheart Menu, or with this macro:
 
 ```
 SI.CreateStatblock();
