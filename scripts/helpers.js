@@ -9,8 +9,8 @@
 import { MODULE_ID } from "./constants.js";
 
 /**
- * The system id of a type written in a statblock: its id, or its label in the world's language.
- * Homebrew ids are random and mixed case, so the text itself can never be used as the id.
+ * The system id of an actor type or a domain written in a statblock: its id, or its label in the world's
+ * language. Homebrew ids are random or slugs, so the text itself can never be used as the id.
  * @param {Object<string, {label: string}>} types
  * @param {string} text
  * @returns {string|null}

@@ -6,8 +6,8 @@
  * it under the terms of the GNU General Public License version 3.
  */
 
-import { MODULE_ID, RANGES } from "../constants.js";
-import { defaultImage, getFeatureIcon } from "../helpers.js";
+import { RANGES } from "../constants.js";
+import { defaultImage, getFeatureIcon, resolveType } from "../helpers.js";
 import { TEMPLATES } from "../templates.js";
 import { detectActionsInDescription, extractSecretPrompt, secretBlock, wrapDiceRolls } from "./descriptions.js";
 
@@ -148,9 +148,7 @@ export function parseDomainCard(text) {
     const domainRaw = typeMatch[2].trim();
     const cardType = typeMatch[3].toLowerCase(); // spell, ability, grimoire
 
-    // Resolve domain against native + homebrew choices to satisfy DHItem enum validation
-    const domainMap = buildDomainMap();
-    const domain = domainMap[domainRaw.toLowerCase()];
+    const domain = resolveType(CONFIG.DH.DOMAIN.allDomains(), domainRaw);
 
     if (!domain) {
         throw new Error(
@@ -246,7 +244,7 @@ export function parseWeapon(text) {
 
 /** Writes damage such as "2d8+3 phy/mag" into the weapon's main damage. */
 function readWeaponDamage(text, main) {
-    const match = text.match(/^(\d*)d(\d+)([+-]\d+)?\s+(.+)$/);
+    const match = text.match(/^(\d*)d(\d+)([+-]\d+)?\s+(.+)$/i);
     if (!match) return;
     main.type = match[4].toLowerCase().split("/")
         .flatMap(t => t.includes("phy") ? "physical" : t.includes("mag") ? "magical" : []);
@@ -361,28 +359,4 @@ export function extractFeatureFromText(featureText) {
     if (label.length < 2) return null;
 
     return { label, description };
-}
-
-/**
- * Builds a case-insensitive lookup map of valid domain identifiers from
- * native system choices and homebrew world settings.
- * @returns {Object<string, string>} Map of lowercased domain keys/labels to their canonical enum values
- */
-function buildDomainMap() {
-    const domainMap = {};
-
-    // The domain field's choices getter already merges native + homebrew domains
-    try {
-        const domainField = CONFIG.Item?.dataModels?.domainCard?.schema?.fields?.domain;
-        const choices = typeof domainField?.choices === "function"
-            ? domainField.choices()
-            : domainField?.choices ?? {};
-        for (const key of Object.keys(choices)) {
-            domainMap[key.toLowerCase()] = key;
-        }
-    } catch (e) {
-        console.warn(`${MODULE_ID} | Failed to read domain choices — domain validation may fail.`, e);
-    }
-
-    return domainMap;
 }

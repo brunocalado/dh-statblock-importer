@@ -6,6 +6,8 @@
 - [Changed] An adversary statblock without an attack line creates an actor with no standard attack.
 - [Changed] "All Features" compendium rebuilt from the Daggerheart 2.14.1 adversaries. Counterspell, Drowning Embrace, Force Salvo, Hold Them Down, Nebulous Transformation and Necroplasmic pick up the system's corrections, and Pack Alpha and Adaptive Tactics use token pools.
 - [Fixed] Importing a single statblock or item opens its sheet. The check for it could never be true.
+- [Fixed] A domain card of a homebrew domain with more than one word in its name imports instead of being refused.
+- [Fixed] A weapon whose damage die is written in upper case, such as "D10 phy", keeps its die and damage type instead of becoming a d8 physical weapon.
 
 # 0.4.0
 
