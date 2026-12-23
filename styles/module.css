@@ -139,6 +139,15 @@
         margin: 0;
         flex: 1;
     }
+
+    /* Foundry's own windows use this class too */
+    & .form-footer {
+        margin-top: 5px;
+        display: flex;
+        justify-content: flex-end;
+        padding-top: 10px;
+        border-top: 1px solid rgba(255,255,255,0.05);
+    }
 }
 
 /* ============================================== */
@@ -698,14 +707,6 @@
     border-radius: 4px;
     background: #000;
     flex-shrink: 0;
-}
-
-.form-footer {
-    margin-top: 5px;
-    display: flex;
-    justify-content: flex-end;
-    padding-top: 10px;
-    border-top: 1px solid rgba(255,255,255,0.05);
 }
 
 /* ============================================== */

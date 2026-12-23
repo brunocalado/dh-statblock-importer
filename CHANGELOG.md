@@ -10,6 +10,7 @@
 - [Changed] Instructions journal: the Adversaries page and the formatting prompt cover the Colossus format.
 - [Fixed] "+Features" creates its items again. On Daggerheart 2.14 it stopped with an error after the actors were imported.
 - [Fixed] Importing a single statblock or item opens its sheet. The check for it could never be true.
+- [Fixed] The module's stylesheet no longer adds a line and extra space above the buttons of Foundry's own windows, such as the folder and user configuration.
 - [Fixed] Markup inside pasted text is shown as text in the preview instead of being rendered.
 - [Fixed] An image chosen in the preview no longer lands on another statblock when the text was edited before clicking Create.
 - [Fixed] A domain card of a homebrew domain with more than one word in its name imports instead of being refused.
