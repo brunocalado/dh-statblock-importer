@@ -11,6 +11,7 @@ import { StatblockConfig } from "./config.js";
 import { TEMPLATES } from "./templates.js";
 import { FeatureCodeDialog } from "./code-dialog.js";
 import { TextNormalizer } from "./utils/text-normalizer.js";
+import { resolveType, typeName } from "./helpers.js";
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 
@@ -18,12 +19,6 @@ const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
  * Main Importer Application.
  */
 export class StatblockImporter extends HandlebarsApplicationMixin(ApplicationV2) {
-
-  /** Valid adversary types (lowercase) */
-  static VALID_ADVERSARY_TYPES = ["bruiser", "horde", "leader", "minion", "ranged", "skulk", "social", "solo", "standard", "support"];
-
-  /** Valid environment types (lowercase) */
-  static VALID_ENVIRONMENT_TYPES = ["exploration", "social", "traversal", "event"];
 
   /** Folder Colors based on Adversary Type */
   static TYPE_COLORS = {
@@ -579,9 +574,10 @@ export class StatblockImporter extends HandlebarsApplicationMixin(ApplicationV2)
   }
 
   /**
-   * Helper to determine the default image based on mode and subtype (actorType or item subType)
+   * Helper to determine the default image based on mode and subtype (actorType or item subType).
+   * An adversary takes the portrait the GM chose for its homebrew type, if any.
    */
-  static _getDefaultImage(mode, subtype = null) {
+  static _getDefaultImage(mode, subtype = null, type = null) {
       if (mode === "loot") return "icons/containers/chest/chest-reinforced-steel-green.webp";
       if (mode === "consumable") return "icons/consumables/potions/potion-flask-corled-pink-red.webp";
       if (mode === "weapon") return "icons/weapons/swords/sword-guard-flanged-purple.webp";
@@ -594,7 +590,11 @@ export class StatblockImporter extends HandlebarsApplicationMixin(ApplicationV2)
       }
 
       if (subtype === "environment") return "icons/environment/wilderness/cave-entrance.webp";
-      return "modules/dh-statblock-importer/assets/images/skull.webp";
+
+      const typeImg = game.system.settings.homebrew.adversaryTypes[type]?.defaultImage.img;
+      // The system fills this field with its own default icon, so that value means "not chosen"
+      if (typeImg && typeImg !== CONFIG.Actor.dataModels.adversary.DEFAULT_ICON) return typeImg;
+      return `modules/${MODULE_ID}/assets/images/skull.webp`;
   }
 
   /**
@@ -677,7 +677,7 @@ export class StatblockImporter extends HandlebarsApplicationMixin(ApplicationV2)
       }
 
       // --- HTML Generation for Preview ---
-      const defaultImg = result.img || StatblockImporter._getDefaultImage(mode, result.actorType);
+      const defaultImg = result.img || StatblockImporter._getDefaultImage(mode, result.actorType, result.systemData?.type);
       fullHtml += `<div class="dh-preview-entry">`;
       
       const labelPrefix = isMultiple ? `#${blockIndex + 1}: ` : "";
@@ -764,7 +764,7 @@ export class StatblockImporter extends HandlebarsApplicationMixin(ApplicationV2)
 
           fullHtml += show("Actor Type", isEnvironment ? "Environment" : "Adversary");
           fullHtml += show("Tier", data.tier);
-          fullHtml += show("Type", data.type);
+          fullHtml += show("Type", data.type && typeName(data.type));
           if (data.type === "horde") fullHtml += show("Horde HP", data.typeData?.hordeHP);
           fullHtml += show("Difficulty", data.difficulty);
 
@@ -1078,9 +1078,7 @@ export class StatblockImporter extends HandlebarsApplicationMixin(ApplicationV2)
                 }
 
                 // Default if not custom
-                const defaultActorImg = result.actorType === "environment"
-                    ? "icons/environment/wilderness/cave-entrance.webp"
-                    : `modules/${MODULE_ID}/assets/images/skull.webp`;
+                const defaultActorImg = StatblockImporter._getDefaultImage(mode, result.actorType, result.systemData.type);
 
                 // Remove preview-only properties before creating actor
                 const cleanSystemData = { ...result.systemData };
@@ -1241,9 +1239,7 @@ export class StatblockImporter extends HandlebarsApplicationMixin(ApplicationV2)
    * Helper to ensure the folder hierarchy (Type -> Tier) exists inside the root folder.
    */
   static async _ensureFolderHierarchy(rootFolder, type, tier, colorMap) {
-      if (!type) type = "Unknown";
-      
-      const typeKey = type.charAt(0).toUpperCase() + type.slice(1).toLowerCase();
+      const typeKey = type ? typeName(type) : "Unknown";
       const color = colorMap[typeKey] || colorMap["Unknown"] || "#333333";
 
       let typeFolder = game.folders.find(f => f.name === typeKey && f.type === "Actor" && f.folder?.id === rootFolder.id);
@@ -1310,7 +1306,7 @@ export class StatblockImporter extends HandlebarsApplicationMixin(ApplicationV2)
       if (!actorType) return categoryFolder;
 
       // 4. Find or Create Actor Type Folder
-      const typeKey = actorType.charAt(0).toUpperCase() + actorType.slice(1).toLowerCase();
+      const typeKey = typeName(actorType);
       const typeColor = colorMap[typeKey] || colorMap["Unknown"] || "#333333";
 
       let typeFolder = game.folders.find(f => f.name === typeKey && f.type === "Item" && f.folder?.id === categoryFolder.id);
@@ -1359,10 +1355,16 @@ export class StatblockImporter extends HandlebarsApplicationMixin(ApplicationV2)
 
     // Default: detect by Tier line pattern
     const lines = text.split(/\r?\n/);
-    const tierRegex = /^Tier\s+\d+\s+\S+(?:\s*\(\d+\/HP\))?$/i;
+    // Any single word counts, so a misspelt type still starts its own statblock and gets reported. A
+    // homebrew type can have several words, which only the list of types tells apart from other text.
+    const types = { ...CONFIG.DH.ACTOR.allAdversaryTypes(), ...CONFIG.DH.ACTOR.environmentTypes };
+    const startsStatblock = (line) => {
+        const type = line.match(/^Tier\s+\d+\s+(.+)$/i)?.[1];
+        return Boolean(type) && (/^\S+(?:\s*\(\d+\/HP\))?$/.test(type) || resolveType(types, type) !== null);
+    };
     const tierIndices = [];
     for (let i = 0; i < lines.length; i++) {
-      if (tierRegex.test(lines[i].trim())) tierIndices.push(i);
+      if (startsStatblock(lines[i].trim())) tierIndices.push(i);
     }
 
     if (tierIndices.length <= 1) return [text];
@@ -2256,23 +2258,22 @@ export class StatblockImporter extends HandlebarsApplicationMixin(ApplicationV2)
           const tierMatch = line.match(/^Tier\s+(\d+)\s+(.+)$/i);
           if (tierMatch) {
               systemData.tier = parseInt(tierMatch[1], 10);
-              let rawType = tierMatch[2].trim();
+              const rawType = tierMatch[2].trim();
 
-              const hordeMatch = rawType.match(/Horde\s*\((\d+)\/HP\)/i);
+              const types = actorType === "environment" ? CONFIG.DH.ACTOR.environmentTypes : CONFIG.DH.ACTOR.allAdversaryTypes();
+              const hordeMatch = actorType === "adversary" && rawType.match(/Horde\s*\((\d+)\/HP\)/i);
               if (hordeMatch) {
                   systemData.type = "horde";
                   // System 2.10 moved horde data into the `typeData` sub-model (was `hordeHp` + `damage.main.valueAlt`).
                   systemData.typeData = { type: "horde", hordeHP: parseInt(hordeMatch[1], 10) };
               } else {
-                  systemData.type = rawType.toLowerCase();
+                  systemData.type = resolveType(types, rawType);
               }
 
-              if (actorType === "adversary" && !StatblockImporter.VALID_ADVERSARY_TYPES.includes(systemData.type)) {
-                  throw new Error(`Invalid adversary type: "${rawType}". Valid types are: ${StatblockImporter.VALID_ADVERSARY_TYPES.join(", ")}`);
-              }
-
-              if (actorType === "environment" && !StatblockImporter.VALID_ENVIRONMENT_TYPES.includes(systemData.type)) {
-                  throw new Error(`Invalid environment type: "${rawType}". Valid types are: ${StatblockImporter.VALID_ENVIRONMENT_TYPES.join(", ")}`);
+              // A Colossus is a framework linked to its segments, which one actor cannot stand for
+              if (!systemData.type || systemData.type === "colossus") {
+                  const names = Object.keys(types).filter(id => id !== "colossus").map(typeName);
+                  throw new Error(`Invalid ${actorType} type: "${rawType}". Valid types are: ${names.join(", ")}`);
               }
 
               captureState = "description";
@@ -2419,12 +2420,24 @@ export class StatblockImporter extends HandlebarsApplicationMixin(ApplicationV2)
       } else {
           if (motivesBuffer.length > 0) systemData.motivesAndTactics = motivesBuffer.join(" ");
           systemData.resources = { hitPoints: { value: 0 }, stress: { value: 0 } };
-          // CHANGE: Added type: "attack" inside roll object
-          // System 2.x replaced the `damage.parts` map with `damage.main` + `damage.resources`;
-          // `includeBase`/`direct` moved inside `main`, so they are only set once damage parses.
-          systemData.attack = { chatDisplay: false, roll: { type: "attack" }, img: "icons/magic/death/skull-humanoid-white-blue.webp", damage: { main: null, resources: {} } };
+          systemData.attack = null;
           systemData.experiences = {};
       }
+
+      // The attack exists once a segment describes it: an adversary may have none, stored as null. The id
+      // and path are the ones the system gives its own standard attack; without them the schema's defaults
+      // point at an action in `system.actions`, which adversaries do not have.
+      const attack = () => systemData.attack ??= {
+          _id: CONFIG.DH.ACTOR.standardAttackId,
+          systemPath: "attack",
+          type: "attack",
+          chatDisplay: false,
+          roll: { type: "attack" },
+          img: "icons/magic/death/skull-humanoid-white-blue.webp",
+          // System 2.x replaced the `damage.parts` map with `damage.main` + `damage.resources`;
+          // `includeBase`/`direct` moved inside `main`, so they are only set once damage parses.
+          damage: { main: null, resources: {} }
+      };
 
       // --- PROCESS SEGMENTS ---
       for (let segment of statSegments) {
@@ -2452,7 +2465,7 @@ export class StatblockImporter extends HandlebarsApplicationMixin(ApplicationV2)
           if (atkMatch) {
               // Drop a leading "+": the system's signedNumber() would otherwise render it as "++2".
               let bonusClean = atkMatch[1].replace(/[\u2013\u2014\u2212]/g, "-").replace(/\s/g, "").replace(/^\+/, "");
-              systemData.attack.roll.bonus = bonusClean;
+              attack().roll.bonus = bonusClean;
           }
 
           const rangeRegex = /^(.+):\s*(Very Close|Close|Far|Melee|Very Far)$/i;
@@ -2461,8 +2474,7 @@ export class StatblockImporter extends HandlebarsApplicationMixin(ApplicationV2)
               const pName = nameRangeMatch[1].trim();
               const pRange = nameRangeMatch[2].trim().toLowerCase();
               if (rangeMap[pRange] && !segment.includes("Diffi") && !segment.includes("Tier")) {
-                  systemData.attack.name = pName;
-                  systemData.attack.range = rangeMap[pRange];
+                  Object.assign(attack(), { name: pName, range: rangeMap[pRange] });
               }
           }
 
@@ -2499,7 +2511,7 @@ export class StatblockImporter extends HandlebarsApplicationMixin(ApplicationV2)
                       damagePart.value.bonus = parseInt(cleanBonus, 10);
                   }
               }
-              if (types.length > 0) systemData.attack.damage.main = damagePart;
+              if (types.length > 0) attack().damage.main = damagePart;
           }
           
            if (segment.startsWith("Experience:")) {

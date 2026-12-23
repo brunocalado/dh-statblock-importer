@@ -1,6 +1,8 @@
 # Unreleased
 
 - [Breaking][Changed] Requires Daggerheart 2.14.1 or newer.
+- [Added] Homebrew adversary types. A type created in the system's homebrew settings is recognised by its name, gets its own folder and its default portrait, and Create Statblock writes its name.
+- [Changed] An adversary statblock without an attack line creates an actor with no standard attack.
 
 # 0.4.0
 

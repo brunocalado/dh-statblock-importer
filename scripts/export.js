@@ -7,6 +7,7 @@
  */
 
 import { MODULE_ID } from "./constants.js";
+import { typeName } from "./helpers.js";
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 
@@ -171,9 +172,7 @@ export class StatblockExporter extends HandlebarsApplicationMixin(ApplicationV2)
                 type.textContent = doc.type.charAt(0).toUpperCase() + doc.type.slice(1);
             } else {
                 const actorType = doc.type.charAt(0).toUpperCase() + doc.type.slice(1);
-                const subType = doc.system.type
-                    ? (doc.system.type.charAt(0).toUpperCase() + doc.system.type.slice(1))
-                    : "";
+                const subType = doc.system.type ? typeName(doc.system.type) : "";
                 type.textContent = subType ? `${actorType} - ${subType}` : actorType;
             }
         } else {
@@ -230,7 +229,7 @@ export class StatblockExporter extends HandlebarsApplicationMixin(ApplicationV2)
 
         // Tier and Type (special format for Horde)
         const tier = sys.tier || 1;
-        const type = sys.type ? (sys.type.charAt(0).toUpperCase() + sys.type.slice(1)) : "Standard";
+        const type = typeName(sys.type);
         if (sys.type === "horde" && sys.typeData?.hordeHP) {
             lines.push(`Tier ${tier} Horde (${sys.typeData.hordeHP}/HP)`);
         } else {
