@@ -284,6 +284,10 @@
     font-style: italic;
 }
 
+.dh-preview-empty {
+    color: red;
+}
+
 .dh-preview-entry {
     background: rgba(0,0,0,0.15);
     border: 1px solid var(--color-border-light-2);
@@ -320,6 +324,8 @@
         box-shadow: 0 0 8px var(--color-text-hyperlink);
         transform: scale(1.1);
     }
+
+    &.chosen { border: 1px solid #9cff2e; }
 }
 
 .dh-preview-name {
@@ -347,11 +353,15 @@
     &.error { background: rgba(255,0,0,0.15); border-left: 2px solid red; }
 }
 
-.dh-preview-sublist {
-    margin: 2px 0 2px 15px;
-    padding: 0;
+.dh-preview-batch {
+    padding: 8px;
+    margin-bottom: 10px;
+    border-radius: 4px;
+    background: rgba(72,187,72,0.2);
+}
+
+.dh-preview-text {
     font-size: 0.9em;
-    opacity: 0.9;
 }
 
 .dh-preview-subitem {
@@ -359,6 +369,14 @@
     font-size: 0.9em;
     color: var(--color-text-light-5);
 }
+
+.dh-preview-group {
+    font-weight: bold;
+    margin-top: 4px;
+}
+
+.dh-source-compendium { color: #48bb48; }
+.dh-source-new { color: #ffaa00; }
 
 /* ============================================== */
 /* Importer Action Bar                            */

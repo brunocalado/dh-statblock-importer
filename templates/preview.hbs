@@ -1,0 +1,34 @@
+{{#unless entries}}
+<p class="dh-preview-empty">Please paste text to validate.</p>
+{{/unless}}
+{{#if batch}}
+<div class="dh-preview-item success dh-preview-batch"><strong>Batch Mode:</strong> {{entries.length}} items detected</div>
+{{/if}}
+{{#each entries}}
+{{#if error}}
+<div class="dh-preview-item warning"><strong>#{{number}} Error:</strong> {{error}} ({{firstLine}})</div>
+{{else}}
+<div class="dh-preview-entry">
+    <div class="dh-preview-header">
+        <img src="{{img}}" class="dh-preview-img{{#if chosen}} chosen{{/if}}" data-action="pickImage" data-idx="{{@index}}" title="Click to change image" alt="">
+        <div class="dh-preview-name">{{#if @root.batch}}#{{number}}: {{/if}}{{name}}</div>
+    </div>
+    <div class="dh-preview-body">
+        {{#each rows}}
+        <div class="dh-preview-item {{#if missing}}warning{{else}}success{{/if}}">
+            <strong>{{label}}:</strong>
+            {{#if missing}}Not Found{{else if block}}<br><em class="dh-preview-text">{{value}}</em>{{else}}{{value}}{{/if}}
+        </div>
+        {{#each groups}}
+        {{#if label}}
+        <div class="dh-preview-subitem dh-preview-group">— {{label}}:</div>
+        {{/if}}
+        {{#each items}}
+        <div class="dh-preview-subitem">• {{name}} <span class="{{#if fromCompendium}}dh-source-compendium{{else}}dh-source-new{{/if}}">({{#if fromCompendium}}Compendium{{else}}New{{/if}})</span></div>
+        {{/each}}
+        {{/each}}
+        {{/each}}
+    </div>
+</div>
+{{/if}}
+{{/each}}

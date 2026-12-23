@@ -7,6 +7,8 @@
 - [Changed] "All Features" compendium rebuilt from the Daggerheart 2.14.1 adversaries. Counterspell, Drowning Embrace, Force Salvo, Hold Them Down, Nebulous Transformation and Necroplasmic pick up the system's corrections, and Pack Alpha and Adaptive Tactics use token pools.
 - [Fixed] "+Features" creates its items again. On Daggerheart 2.14 it stopped with an error after the actors were imported.
 - [Fixed] Importing a single statblock or item opens its sheet. The check for it could never be true.
+- [Fixed] Markup inside pasted text is shown as text in the preview instead of being rendered.
+- [Fixed] An image chosen in the preview no longer lands on another statblock when the text was edited before clicking Create.
 - [Fixed] A domain card of a homebrew domain with more than one word in its name imports instead of being refused.
 - [Fixed] A weapon whose damage die is written in upper case, such as "D10 phy", keeps its die and damage type instead of becoming a d8 physical weapon.
 
