@@ -744,13 +744,6 @@ export class StatblockExporter extends HandlebarsApplicationMixin(ApplicationV2)
     }
 
     /**
-     * Strip HTML tags from a string and replace @Lookup[@name] with actor name.
-     * Also replaces @UUID[...] links with just their label/name.
-     * @param {string} html
-     * @param {string} actorName - The actor's name to replace @Lookup[@name] with
-     * @returns {string}
-     */
-    /**
      * Turn secret blocks into the importer's *marker* so an exported statblock re-imports with its secrets.
      * @param {string} html
      * @returns {string}
@@ -761,6 +754,13 @@ export class StatblockExporter extends HandlebarsApplicationMixin(ApplicationV2)
             (match, inner) => ` *${inner.replace(/<[^>]+>/g, "").trim()}*`);
     }
 
+    /**
+     * Strip HTML tags from a string and replace @Lookup[@name] with actor name.
+     * Also replaces @UUID[...] links with just their label/name.
+     * @param {string} html
+     * @param {string} actorName - The actor's name to replace @Lookup[@name] with
+     * @returns {string}
+     */
     _stripHtml(html, actorName = "") {
         if (!html) return "";
         // Replace common HTML patterns

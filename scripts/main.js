@@ -37,65 +37,38 @@ Hooks.once("init", () => {
   window.SI = SI;
 });
 
-Hooks.on("renderActorDirectory", (app, html) => {
-  if (!game.user.isGM) return;
-
-  const element = (html instanceof HTMLElement) ? html : html[0];
-  const actionButtons = element.querySelector(".header-actions");
-
-  if (actionButtons) {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.classList.add("create-actor");
-    btn.style.flex = "0 0 100%";
-    btn.style.maxWidth = "100%";
-    btn.style.marginTop = "0";
-    btn.innerHTML = `<i class="fas fa-file-import"></i> Statblock Importer`;
-
-    btn.addEventListener("click", (e) => {
-      e.preventDefault();
-      SI.Open();
-    });
-
-    actionButtons.appendChild(btn);
-  }
-});
-
-Hooks.on("renderDaggerheartMenu", (app, html) => {
-  if (!game.user.isGM) return;
-
-  const element = (html instanceof HTMLElement) ? html : html[0];
-
+/**
+ * A button that opens one of this module's windows.
+ * @param {string} icon
+ * @param {string} label
+ * @param {Function} open
+ * @param {...string} classes
+ * @returns {HTMLButtonElement}
+ */
+function windowButton(icon, label, open, ...classes) {
   const btn = document.createElement("button");
   btn.type = "button";
-  btn.style.width = "100%";
-  btn.innerHTML = `<i class="fas fa-file-import"></i> Open Statblock Importer`;
-  btn.onclick = (e) => {
-    e.preventDefault();
-    SI.Open();
-  };
+  btn.classList.add(...classes);
+  btn.innerHTML = `<i class="fas ${icon}"></i> ${label}`;
+  btn.addEventListener("click", () => open());
+  return btn;
+}
 
-  const btn2 = document.createElement("button");
-  btn2.type = "button";
-  btn2.style.width = "100%";
-  btn2.style.marginTop = "5px";
-  btn2.innerHTML = `<i class="fas fa-plus-square"></i> Create Statblock`;
-  btn2.onclick = (e) => {
-    e.preventDefault();
-    SI.CreateStatblock();
-  };
+Hooks.on("renderActorDirectory", (app, element) => {
+  if (!game.user.isGM) return;
+  element.querySelector(".header-actions")
+    ?.append(windowButton("fa-file-import", "Statblock Importer", SI.Open, "create-actor", "dh-si-directory-btn"));
+});
 
-  const fieldset = element.querySelector("fieldset");
-  if (fieldset) {
-    const newFieldset = document.createElement("fieldset");
-    const legend = document.createElement("legend");
-    legend.innerText = "Statblock Importer";
-    newFieldset.appendChild(legend);
-    newFieldset.appendChild(btn);
-    newFieldset.appendChild(btn2);
-    fieldset.after(newFieldset);
-  } else {
-    element.appendChild(btn);
-    element.appendChild(btn2);
-  }
+Hooks.on("renderDaggerheartMenu", (app, element) => {
+  if (!game.user.isGM) return;
+  const fieldset = document.createElement("fieldset");
+  const legend = document.createElement("legend");
+  legend.innerText = "Statblock Importer";
+  fieldset.append(
+    legend,
+    windowButton("fa-file-import", "Open Statblock Importer", SI.Open, "dh-si-menu-btn"),
+    windowButton("fa-plus-square", "Create Statblock", SI.CreateStatblock, "dh-si-menu-btn")
+  );
+  element.querySelector("fieldset").after(fieldset);
 });

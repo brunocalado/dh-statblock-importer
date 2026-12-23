@@ -7,6 +7,24 @@
  */
 
 /* ============================================== */
+/* Buttons in the Actors tab and Daggerheart Menu */
+/* ============================================== */
+
+.dh-si-directory-btn {
+    flex: 0 0 100%;
+    max-width: 100%;
+    margin-top: 0;
+}
+
+.dh-si-menu-btn {
+    width: 100%;
+
+    & + .dh-si-menu-btn {
+        margin-top: 5px;
+    }
+}
+
+/* ============================================== */
 /* Statblock Importer                             */
 /* ============================================== */
 

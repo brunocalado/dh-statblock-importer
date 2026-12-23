@@ -15,3 +15,20 @@ export const FEATURE_ICON_DEFAULTS = {
     action: "icons/skills/melee/hand-grip-sword-strike-orange.webp",
     reaction: "icons/skills/melee/swords-parry-block-yellow.webp"
 };
+
+/** The Instructions journal in this module's compendium. */
+export const INSTRUCTIONS_UUID = `Compendium.${MODULE_ID}.journal.JournalEntry.skE6HClujYrdKfKp`;
+
+/** Page of the Instructions journal for each import mode, and for the two toggles that have a help button. */
+export const INSTRUCTION_PAGES = {
+    adversary: "nlrsgNbZXTGn1nts",
+    environment: "fAxQ9BhNIrtqrrsp",
+    feature: "BcLq3PdLENjijqLI",
+    domainCard: "VXRK8rb5UBdOOLa2",
+    loot: "vlcNkeXV3hQTZclx",
+    consumable: "nuyINYV4GIjtC1lF",
+    weapon: "6v8fr6yfNI4a9OUL",
+    armor: "lvHdUjqE5GMmApWZ",
+    plusFeatures: "wvgvxX1ksmUL2Ahj",
+    codeGenerator: "LiVwLebJ7Ih66gBw"
+};

@@ -6,7 +6,7 @@
  * it under the terms of the GNU General Public License version 3.
  */
 
-import { MODULE_ID, FEATURE_ICON_DEFAULTS } from "./constants.js";
+import { MODULE_ID, FEATURE_ICON_DEFAULTS, INSTRUCTIONS_UUID, INSTRUCTION_PAGES } from "./constants.js";
 import { StatblockConfig } from "./config.js";
 import { TEMPLATES } from "./templates.js";
 import { FeatureCodeDialog } from "./code-dialog.js";
@@ -83,208 +83,170 @@ export class StatblockImporter extends HandlebarsApplicationMixin(ApplicationV2)
 
   static registerSettings() {
       // Feature Packs
-      if (!game.settings.settings.has(`${MODULE_ID}.selectedCompendiums`)) {
-          game.settings.register(MODULE_ID, "selectedCompendiums", {
-              name: "Selected Feature Compendiums",
-              scope: "client",
-              config: false,
-              type: Array,
-              default: [`${MODULE_ID}.all-features`]
-          });
-      }
+      game.settings.register(MODULE_ID, "selectedCompendiums", {
+          name: "Selected Feature Compendiums",
+          scope: "client",
+          config: false,
+          type: Array,
+          default: [`${MODULE_ID}.all-features`]
+      });
 
       // Actor Packs
-      if (!game.settings.settings.has(`${MODULE_ID}.selectedActorCompendiums`)) {
-          game.settings.register(MODULE_ID, "selectedActorCompendiums", {
-              name: "Selected Actor Compendiums",
-              scope: "client",
-              config: false,
-              type: Array,
-              default: ["daggerheart.adversaries"]
-          });
-      }
+      game.settings.register(MODULE_ID, "selectedActorCompendiums", {
+          name: "Selected Actor Compendiums",
+          scope: "client",
+          config: false,
+          type: Array,
+          default: ["daggerheart.adversaries"]
+      });
 
       // Initialization Flag
-      if (!game.settings.settings.has(`${MODULE_ID}.configInitialized`)) {
-          game.settings.register(MODULE_ID, "configInitialized", {
-              name: "Config Initialized",
-              scope: "client",
-              config: false,
-              type: Boolean,
-              default: false
-          });
-      }
+      game.settings.register(MODULE_ID, "configInitialized", {
+          name: "Config Initialized",
+          scope: "client",
+          config: false,
+          type: Boolean,
+          default: false
+      });
 
       // Folder Names (Actors)
-      if (!game.settings.settings.has(`${MODULE_ID}.adversaryFolderName`)) {
-          game.settings.register(MODULE_ID, "adversaryFolderName", {
-              name: "Adversary Folder Name",
-              scope: "world",
-              config: false,
-              type: String,
-              default: "💀 Imported Adversaries"
-          });
-      }
+      game.settings.register(MODULE_ID, "adversaryFolderName", {
+          name: "Adversary Folder Name",
+          scope: "world",
+          config: false,
+          type: String,
+          default: "💀 Imported Adversaries"
+      });
 
-      if (!game.settings.settings.has(`${MODULE_ID}.environmentFolderName`)) {
-          game.settings.register(MODULE_ID, "environmentFolderName", {
-              name: "Environment Folder Name",
-              scope: "world",
-              config: false,
-              type: String,
-              default: "🏰 Imported Environments"
-          });
-      }
+      game.settings.register(MODULE_ID, "environmentFolderName", {
+          name: "Environment Folder Name",
+          scope: "world",
+          config: false,
+          type: String,
+          default: "🏰 Imported Environments"
+      });
 
       // Folder Names (Items)
-      if (!game.settings.settings.has(`${MODULE_ID}.lootFolderName`)) {
-          game.settings.register(MODULE_ID, "lootFolderName", {
-              name: "Loot Folder Name",
-              scope: "world",
-              config: false,
-              type: String,
-              default: "👑 Imported Loot"
-          });
-      }
+      game.settings.register(MODULE_ID, "lootFolderName", {
+          name: "Loot Folder Name",
+          scope: "world",
+          config: false,
+          type: String,
+          default: "👑 Imported Loot"
+      });
 
-      if (!game.settings.settings.has(`${MODULE_ID}.consumableFolderName`)) {
-          game.settings.register(MODULE_ID, "consumableFolderName", {
-              name: "Consumable Folder Name",
-              scope: "world",
-              config: false,
-              type: String,
-              default: "🧪 Imported Consumables"
-          });
-      }
+      game.settings.register(MODULE_ID, "consumableFolderName", {
+          name: "Consumable Folder Name",
+          scope: "world",
+          config: false,
+          type: String,
+          default: "🧪 Imported Consumables"
+      });
 
-      if (!game.settings.settings.has(`${MODULE_ID}.weaponFolderName`)) {
-          game.settings.register(MODULE_ID, "weaponFolderName", {
-              name: "Weapon Folder Name",
-              scope: "world",
-              config: false,
-              type: String,
-              default: "⚔️ Imported Weapons"
-          });
-      }
+      game.settings.register(MODULE_ID, "weaponFolderName", {
+          name: "Weapon Folder Name",
+          scope: "world",
+          config: false,
+          type: String,
+          default: "⚔️ Imported Weapons"
+      });
 
-      if (!game.settings.settings.has(`${MODULE_ID}.armorFolderName`)) {
-          game.settings.register(MODULE_ID, "armorFolderName", {
-              name: "Armor Folder Name",
-              scope: "world",
-              config: false,
-              type: String,
-              default: "🛡️ Imported Armors"
-          });
-      }
+      game.settings.register(MODULE_ID, "armorFolderName", {
+          name: "Armor Folder Name",
+          scope: "world",
+          config: false,
+          type: String,
+          default: "🛡️ Imported Armors"
+      });
 
-      if (!game.settings.settings.has(`${MODULE_ID}.featureFolderName`)) {
-          game.settings.register(MODULE_ID, "featureFolderName", {
-              name: "Feature Folder Name",
-              scope: "world",
-              config: false,
-              type: String,
-              default: "✨ Imported Features"
-          });
-      }
+      game.settings.register(MODULE_ID, "featureFolderName", {
+          name: "Feature Folder Name",
+          scope: "world",
+          config: false,
+          type: String,
+          default: "✨ Imported Features"
+      });
 
-      if (!game.settings.settings.has(`${MODULE_ID}.domainCardFolderName`)) {
-          game.settings.register(MODULE_ID, "domainCardFolderName", {
-              name: "Domain Card Folder Name",
-              scope: "world",
-              config: false,
-              type: String,
-              default: "📜 Imported Domain Cards"
-          });
-      }
+      game.settings.register(MODULE_ID, "domainCardFolderName", {
+          name: "Domain Card Folder Name",
+          scope: "world",
+          config: false,
+          type: String,
+          default: "📜 Imported Domain Cards"
+      });
 
       // Separator Mode (blankLine or separator)
-      if (!game.settings.settings.has(`${MODULE_ID}.separatorMode`)) {
-          game.settings.register(MODULE_ID, "separatorMode", {
-              name: "Separator Mode",
-              scope: "world",
-              config: false,
-              type: String,
-              default: "blankLine"
-          });
-      }
+      game.settings.register(MODULE_ID, "separatorMode", {
+          name: "Separator Mode",
+          scope: "world",
+          config: false,
+          type: String,
+          default: "blankLine"
+      });
 
       // Debug Mode — config: true so Foundry renders it natively in Module Settings
-      if (!game.settings.settings.has(`${MODULE_ID}.debugMode`)) {
-          game.settings.register(MODULE_ID, "debugMode", {
-              name: "Debug Mode",
-              hint: "When enabled, logs import details to the browser console (F12).",
-              scope: "client",
-              config: true,
-              type: Boolean,
-              default: false
-          });
-      }
+      game.settings.register(MODULE_ID, "debugMode", {
+          name: "Debug Mode",
+          hint: "When enabled, logs import details to the browser console (F12).",
+          scope: "client",
+          config: true,
+          type: Boolean,
+          default: false
+      });
 
       // +Features Toggle State
-      if (!game.settings.settings.has(`${MODULE_ID}.plusFeaturesEnabled`)) {
-          game.settings.register(MODULE_ID, "plusFeaturesEnabled", {
-              name: "+Features Enabled",
-              scope: "client",
-              config: false,
-              type: Boolean,
-              default: false
-          });
-      }
+      game.settings.register(MODULE_ID, "plusFeaturesEnabled", {
+          name: "+Features Enabled",
+          scope: "client",
+          config: false,
+          type: Boolean,
+          default: false
+      });
 
       // +Code Generator Toggle State
-      if (!game.settings.settings.has(`${MODULE_ID}.codeGeneratorEnabled`)) {
-          game.settings.register(MODULE_ID, "codeGeneratorEnabled", {
-              name: "+Code Generator Enabled",
-              scope: "client",
-              config: false,
-              type: Boolean,
-              default: false
-          });
-      }
+      game.settings.register(MODULE_ID, "codeGeneratorEnabled", {
+          name: "+Code Generator Enabled",
+          scope: "client",
+          config: false,
+          type: Boolean,
+          default: false
+      });
 
       // Feature icons per featureForm (passive/action/reaction)
-      if (!game.settings.settings.has(`${MODULE_ID}.featureIcons`)) {
-          game.settings.register(MODULE_ID, "featureIcons", {
-              name: "Feature Icons",
-              scope: "world",
-              config: false,
-              type: Object,
-              default: FEATURE_ICON_DEFAULTS
-          });
-      }
+      game.settings.register(MODULE_ID, "featureIcons", {
+          name: "Feature Icons",
+          scope: "world",
+          config: false,
+          type: Object,
+          default: FEATURE_ICON_DEFAULTS
+      });
 
       // Feature icon source for actor imports: "type" (per featureForm) or "portrait" (actor image)
-      if (!game.settings.settings.has(`${MODULE_ID}.featureIconSource`)) {
-          game.settings.register(MODULE_ID, "featureIconSource", {
-              name: "Feature Icon Source",
-              scope: "world",
-              config: false,
-              type: String,
-              default: "type"
-          });
-      }
+      game.settings.register(MODULE_ID, "featureIconSource", {
+          name: "Feature Icon Source",
+          scope: "world",
+          config: false,
+          type: String,
+          default: "type"
+      });
 
       // GM prompts as secret blocks: "auto" (marker + trailing questions in environments), "marker" or "off"
-      if (!game.settings.settings.has(`${MODULE_ID}.secretPrompts`)) {
-          game.settings.register(MODULE_ID, "secretPrompts", {
-              name: "GM Prompts as Secrets",
-              scope: "world",
-              config: false,
-              type: String,
-              default: "auto"
-          });
-      }
+      game.settings.register(MODULE_ID, "secretPrompts", {
+          name: "GM Prompts as Secrets",
+          scope: "world",
+          config: false,
+          type: String,
+          default: "auto"
+      });
 
       // Also replace the icon of features pulled from compendiums
-      if (!game.settings.settings.has(`${MODULE_ID}.featureIconOverrideCompendium`)) {
-          game.settings.register(MODULE_ID, "featureIconOverrideCompendium", {
-              name: "Override Compendium Feature Icons",
-              scope: "world",
-              config: false,
-              type: Boolean,
-              default: true
-          });
-      }
+      game.settings.register(MODULE_ID, "featureIconOverrideCompendium", {
+          name: "Override Compendium Feature Icons",
+          scope: "world",
+          config: false,
+          type: Boolean,
+          default: true
+      });
   }
 
   /**
@@ -367,51 +329,17 @@ export class StatblockImporter extends HandlebarsApplicationMixin(ApplicationV2)
       new StatblockConfig().render(true);
   }
 
-  /** Map of import modes to their corresponding journal page UUIDs */
-  static INSTRUCTION_PAGES = {
-      adversary: "Compendium.dh-statblock-importer.journal.JournalEntry.skE6HClujYrdKfKp.JournalEntryPage.nlrsgNbZXTGn1nts",
-      environment: "Compendium.dh-statblock-importer.journal.JournalEntry.skE6HClujYrdKfKp.JournalEntryPage.fAxQ9BhNIrtqrrsp",
-      loot: "Compendium.dh-statblock-importer.journal.JournalEntry.skE6HClujYrdKfKp.JournalEntryPage.vlcNkeXV3hQTZclx",
-      consumable: "Compendium.dh-statblock-importer.journal.JournalEntry.skE6HClujYrdKfKp.JournalEntryPage.nuyINYV4GIjtC1lF",
-      armor: "Compendium.dh-statblock-importer.journal.JournalEntry.skE6HClujYrdKfKp.JournalEntryPage.lvHdUjqE5GMmApWZ",
-      weapon: "Compendium.dh-statblock-importer.journal.JournalEntry.skE6HClujYrdKfKp.JournalEntryPage.6v8fr6yfNI4a9OUL",
-      feature: "Compendium.dh-statblock-importer.journal.JournalEntry.skE6HClujYrdKfKp.JournalEntryPage.BcLq3PdLENjijqLI",
-      domainCard: "Compendium.dh-statblock-importer.journal.JournalEntry.skE6HClujYrdKfKp.JournalEntryPage.VXRK8rb5UBdOOLa2"
-  };
+  /**
+   * Open the Instructions journal at one of its pages.
+   * @param {string} page A key of INSTRUCTION_PAGES
+   */
+  static async #openInstructions(page) {
+      const journal = await fromUuid(INSTRUCTIONS_UUID);
+      journal.sheet.render({ force: true, pageId: INSTRUCTION_PAGES[page] });
+  }
 
-  static async _onInstructions(event, target) {
-      try {
-          // Get current mode from the form
-          const formElement = this.element;
-          const modeSelect = formElement.querySelector("select[name='importMode']");
-          const mode = modeSelect?.value || "adversary";
-
-          // Get the page UUID for this mode
-          const pageUuid = StatblockImporter.INSTRUCTION_PAGES[mode];
-
-          if (pageUuid) {
-              const page = await fromUuid(pageUuid);
-              if (page) {
-                  // Open the parent journal entry and navigate to the specific page
-                  const journal = page.parent;
-                  if (journal) {
-                      journal.sheet.render(true, { pageId: page.id });
-                  }
-              } else {
-                  ui.notifications.warn(`Instructions page for "${mode}" not found in Compendium.`);
-                  console.warn(`DH Importer | Could not find JournalEntryPage with UUID: ${pageUuid}`);
-              }
-          } else {
-              // Fallback to main journal if mode not found
-              const doc = await fromUuid("Compendium.dh-statblock-importer.journal.JournalEntry.skE6HClujYrdKfKp");
-              if (doc) {
-                  doc.sheet.render(true);
-              }
-          }
-      } catch (err) {
-          StatblockImporter.errorLog("Error opening instructions", err);
-          ui.notifications.error("Failed to open instructions.");
-      }
+  static _onInstructions(event, target) {
+      return StatblockImporter.#openInstructions(this.element.querySelector("select[name='importMode']").value);
   }
 
   static async _onPlusFeatures(event, target) {
@@ -426,23 +354,8 @@ export class StatblockImporter extends HandlebarsApplicationMixin(ApplicationV2)
       }
   }
 
-  static async _onPlusFeaturesHelp(event, target) {
-      try {
-          const doc = await fromUuid("Compendium.dh-statblock-importer.journal.JournalEntry.skE6HClujYrdKfKp.JournalEntryPage.wvgvxX1ksmUL2Ahj");
-          if (doc) {
-              // Open the parent journal entry and navigate to the page
-              const journal = doc.parent;
-              if (journal) {
-                  journal.sheet.render(true, { pageId: doc.id });
-              }
-          } else {
-              ui.notifications.warn("+Features help page not found in Compendium.");
-              console.warn("DH Importer | Could not find JournalEntryPage with UUID: Compendium.dh-statblock-importer.journal.JournalEntry.skE6HClujYrdKfKp.JournalEntryPage.wvgvxX1ksmUL2Ahj");
-          }
-      } catch (err) {
-          StatblockImporter.errorLog("Error opening +Features help", err);
-          ui.notifications.error("Failed to open +Features help.");
-      }
+  static _onPlusFeaturesHelp(event, target) {
+      return StatblockImporter.#openInstructions("plusFeatures");
   }
 
   static async _onCodeGenerator(event, target) {
@@ -457,22 +370,8 @@ export class StatblockImporter extends HandlebarsApplicationMixin(ApplicationV2)
       }
   }
 
-  static async _onCodeGeneratorHelp(event, target) {
-      try {
-          const doc = await fromUuid("Compendium.dh-statblock-importer.journal.JournalEntry.skE6HClujYrdKfKp.JournalEntryPage.LiVwLebJ7Ih66gBw");
-          if (doc) {
-              const journal = doc.parent;
-              if (journal) {
-                  journal.sheet.render(true, { pageId: doc.id });
-              }
-          } else {
-              ui.notifications.warn("+Code help page not found in Compendium.");
-              console.warn("DH Importer | Could not find JournalEntryPage with UUID: Compendium.dh-statblock-importer.journal.JournalEntry.skE6HClujYrdKfKp.JournalEntryPage.LiVwLebJ7Ih66gBw");
-          }
-      } catch (err) {
-          StatblockImporter.errorLog("Error opening +Code help", err);
-          ui.notifications.error("Failed to open +Code help.");
-      }
+  static _onCodeGeneratorHelp(event, target) {
+      return StatblockImporter.#openInstructions("codeGenerator");
   }
 
   /**
@@ -615,7 +514,7 @@ export class StatblockImporter extends HandlebarsApplicationMixin(ApplicationV2)
               domainMap[key.toLowerCase()] = key;
           }
       } catch (e) {
-          console.warn("dh-statblock-importer | Failed to read domain choices — domain validation may fail.", e);
+          console.warn(`${MODULE_ID} | Failed to read domain choices — domain validation may fail.`, e);
       }
 
       return domainMap;
@@ -2086,10 +1985,10 @@ export class StatblockImporter extends HandlebarsApplicationMixin(ApplicationV2)
       }
 
       // --- RESULT ---
-      // Clone do template base para garantir todos campos obrigatórios
+      // Start from the base data, which holds every field the parser does not set
       const result = foundry.utils.deepClone(TEMPLATES.weapon);
 
-      // Override campos parseados
+      // Parsed fields
       result.name = name;
       result.img = StatblockImporter._getDefaultImage("weapon");
       result.system.tier = tier;
@@ -2101,7 +2000,7 @@ export class StatblockImporter extends HandlebarsApplicationMixin(ApplicationV2)
       result.system.attack.range = range;
       result.system.attack.roll.trait = trait;
 
-      // Damage overrides (se parsing foi bem sucedido)
+      // Damage overrides, when the damage was understood
       if (damageParts.length > 0) {
           const parsed = damageParts[0];
           const dmgPart = result.system.attack.damage.main;
@@ -2210,9 +2109,6 @@ export class StatblockImporter extends HandlebarsApplicationMixin(ApplicationV2)
   }
 
   /**
-   * Parses complex Actor Statblocks
-   */
-  /**
    * The tag of the token pool a feature draws on, or null. The book opens those features with "Pool." and
    * names "the Guahalan Pool"; the name alone is not enough, since other text mentions "the GM's Fear Pool".
    * @param {string} description
@@ -2242,9 +2138,10 @@ export class StatblockImporter extends HandlebarsApplicationMixin(ApplicationV2)
       return tags;
   }
 
+  /**
+   * Parses complex Actor Statblocks
+   */
   static async parseStatblockData(text, forceActorType = null) {
-      StatblockImporter.registerSettings();
-
       const rawLines = text.split(/\r?\n/)
                         .map(l => l.trim())
                         .filter(l => l.length > 0);
@@ -2252,7 +2149,7 @@ export class StatblockImporter extends HandlebarsApplicationMixin(ApplicationV2)
       if (rawLines.length === 0) throw new Error("Text content is empty.");
 
       // --- FEATURE COMPENDIUM SETUP ---
-      const selectedFeaturePacks = game.settings.get(MODULE_ID, "selectedCompendiums") || ["dh-statblock-importer.all-features"];
+      const selectedFeaturePacks = game.settings.get(MODULE_ID, "selectedCompendiums");
       // Every match per name is kept: features that share a name differ between adversaries
       // (Group Attack deals 1 damage for one and 2 for another), so the name alone cannot pick one.
       const featureIndexMap = new Map();
@@ -2271,7 +2168,7 @@ export class StatblockImporter extends HandlebarsApplicationMixin(ApplicationV2)
       }
 
       // --- ADVERSARY COMPENDIUM SETUP ---
-      const selectedActorPacks = game.settings.get(MODULE_ID, "selectedActorCompendiums") || ["daggerheart.adversaries"];
+      const selectedActorPacks = game.settings.get(MODULE_ID, "selectedActorCompendiums");
       let adversaryIndex = [];
 
       for (const packId of selectedActorPacks) {
