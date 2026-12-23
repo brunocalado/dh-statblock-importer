@@ -12,6 +12,8 @@ From an adversary statblock it reads the Tier, Type, Difficulty, HP, Stress, dam
 
 You can paste as many statblocks as you want at once, and each one becomes its own actor or item.
 
+A Colossus becomes one actor for its framework and one for each segment, already linked with their quantities. Adversary types you created in the system's homebrew settings work by name, and an optional `Tags:` line sets the tags of an adversary.
+
 Before creating a feature, the module looks for one with the same name in the compendiums you selected. When it finds one, the actor gets that feature instead of a new copy. The groups listed under Potential Adversaries are linked to actors in your compendiums the same way. The preview marks each feature as Compendium or New, so you see what was found before anything is created.
 
 The prompt questions that end environment features, and any text wrapped in `*asterisks*`, become GM-only secret blocks.

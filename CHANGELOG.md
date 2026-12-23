@@ -7,6 +7,7 @@
 - [Added] Create Statblock writes a Colossus with all its segments, and a single segment on its own.
 - [Changed] An adversary statblock without an attack line creates an actor with no standard attack.
 - [Changed] "All Features" compendium rebuilt from the Daggerheart 2.14.1 adversaries. Counterspell, Drowning Embrace, Force Salvo, Hold Them Down, Nebulous Transformation and Necroplasmic pick up the system's corrections, and Pack Alpha and Adaptive Tactics use token pools.
+- [Changed] Instructions journal: the Adversaries page and the formatting prompt cover the Colossus format.
 - [Fixed] "+Features" creates its items again. On Daggerheart 2.14 it stopped with an error after the actors were imported.
 - [Fixed] Importing a single statblock or item opens its sheet. The check for it could never be true.
 - [Fixed] Markup inside pasted text is shown as text in the preview instead of being rendered.
