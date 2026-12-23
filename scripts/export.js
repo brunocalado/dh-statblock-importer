@@ -494,59 +494,46 @@ export class StatblockExporter extends HandlebarsApplicationMixin(ApplicationV2)
      * @returns {Promise<string>}
      */
     async _formatClass(item) {
+        const { name, system } = item;
+        return [
+            ...this._classHeader(item),
+            ...await this._classInventory(system),
+            ...await this._classFeatures(item),
+            ...await this._classSubclasses(item),
+            ...this._numberedList("Background Questions", system.backgroundQuestions, name),
+            ...this._numberedList("Connections", system.connections, name)
+        ].join("\n");
+    }
+
+    /** Name, domains, HP, Evasion, suggested traits and description of a class. */
+    _classHeader(item) {
         const sys = item.system;
-        const lines = [];
-        const className = item.name;
+        const lines = [`${item.name} (${this._toArray(sys.domains).map(d => d.capitalize()).join(", ")})`];
 
-        // Header: Class Name (Domain1, Domain2)
-        const domains = this._toArray(sys.domains)
-            .map(d => d.charAt(0).toUpperCase() + d.slice(1));
-        lines.push(`${className} (${domains.join(", ")})`);
-
-        // HP and Evasion
         const statParts = [];
         if (sys.hitPoints !== undefined) statParts.push(`HP: ${sys.hitPoints}`);
         if (sys.evasion !== undefined) statParts.push(`Evasion: ${sys.evasion}`);
         if (statParts.length > 0) lines.push(statParts.join(" | "));
 
-        // Suggested Traits from characterGuide
-        const traits = sys.characterGuide?.suggestedTraits;
-        if (traits && typeof traits === "object") {
-            const traitLine = Object.entries(traits)
-                .map(([key, val]) => `${key.charAt(0).toUpperCase() + key.slice(1)}: ${val}`)
-                .join(" ");
-            if (traitLine) lines.push(traitLine);
-        }
+        const traits = Object.entries(sys.characterGuide?.suggestedTraits ?? {});
+        if (traits.length > 0) lines.push(traits.map(([key, value]) => `${key.capitalize()}: ${value}`).join(" "));
 
-        // Description
-        if (sys.description) {
-            const desc = this._stripHtml(sys.description, className);
-            if (desc) lines.push(desc);
-        }
+        const description = this._stripHtml(sys.description ?? "", item.name);
+        if (description) lines.push(description);
+        return lines;
+    }
 
-        // Inventory section header
-        lines.push("");
-        lines.push("INVENTORY");
+    /** The INVENTORY section of a class: suggested equipment and starting choices. */
+    async _classInventory(sys) {
+        const lines = ["", "INVENTORY"];
 
-        // Suggested Equipment from characterGuide (weapon/armor references)
         const guide = sys.characterGuide;
-        if (guide) {
-            const equipNames = [];
-            const refs = [guide.suggestedPrimaryWeapon, guide.suggestedSecondaryWeapon, guide.suggestedArmor];
-            for (const ref of refs) {
-                if (!ref) continue;
-                const name = (typeof ref === "object") ? ref.name : null;
-                if (name) {
-                    equipNames.push(name);
-                } else if (typeof ref === "string") {
-                    const doc = await this._resolveItem(ref);
-                    if (doc) equipNames.push(doc.name);
-                }
-            }
-            if (equipNames.length > 0) {
-                lines.push(`Suggested Equipment: ${equipNames.join(", ")}`);
-            }
+        const equipment = [];
+        for (const ref of [guide?.suggestedPrimaryWeapon, guide?.suggestedSecondaryWeapon, guide?.suggestedArmor]) {
+            const name = ref?.name ?? (typeof ref === "string" ? (await this._resolveItem(ref))?.name : null);
+            if (name) equipment.push(name);
         }
+        if (equipment.length > 0) lines.push(`Suggested Equipment: ${equipment.join(", ")}`);
 
         // Inventory lists hold plain UUID strings (system 2.12), so resolve them through the class model.
         const inventory = await sys.fetchInventoryChoices();
@@ -559,122 +546,67 @@ export class StatblockExporter extends HandlebarsApplicationMixin(ApplicationV2)
             const names = docs.filter(Boolean).map(d => d.name);
             if (names.length > 0) lines.push(`${label}: ${names.join(separator)}`);
         }
+        return lines;
+    }
 
-        // Features - separated by type (hope vs class)
-        // entry.item is a non-enumerable getter returning an index entry object with .uuid
-        const featuresList = this._toArray(sys.features);
-        if (featuresList.length > 0) {
-            let hopeFeature = null;
-            const classFeatures = [];
+    /** The hope feature of a class, then its class features. */
+    async _classFeatures(item) {
+        const entries = this._toArray(item.system.features);
+        if (entries.length === 0) return [];
 
-            for (const entry of featuresList) {
-                const featureRef = entry.item;
-                const featureUuid = (typeof featureRef === "object") ? featureRef?.uuid : featureRef;
-                const featureDoc = featureUuid ? await this._resolveItem(featureUuid) : null;
-                if (!featureDoc) continue;
+        const features = await this._featureLines(entries, item.name);
+        const hope = features.findLast(f => f.type === "hope");
+        const others = features.filter(f => f.type !== "hope");
+        return [
+            "",
+            ...(hope ? [`Hope Feature: ${hope.line}`] : []),
+            ...(others.length > 0 ? ["CLASS FEATURES", ...others.map(f => f.line)] : [])
+        ];
+    }
 
-                const fName = featureDoc.name;
-                const fDesc = this._stripHtml(featureDoc.system?.description || "", className);
+    /** The SUBCLASSES section. A class does not store them: each subclass points back through system.linkedClass. */
+    async _classSubclasses(item) {
+        const subclasses = await item.system.fetchSubclasses();
+        const lines = subclasses.length > 0 ? ["", "SUBCLASSES"] : [];
 
-                if (entry.type === "hope") {
-                    hopeFeature = { name: fName, desc: fDesc };
-                } else {
-                    classFeatures.push({ name: fName, desc: fDesc });
-                }
-            }
+        for (const { name, system } of subclasses) {
+            lines.push("", name);
+            if (system.spellcastingTrait) lines.push(`Spellcasting Trait: ${system.spellcastingTrait.capitalize()}`);
 
-            lines.push("");
+            const description = this._stripHtml(system.description ?? "", item.name);
+            if (description) lines.push(description);
 
-            if (hopeFeature) {
-                lines.push(`Hope Feature: ${hopeFeature.name}: ${hopeFeature.desc}`);
-            }
-
-            if (classFeatures.length > 0) {
-                lines.push("CLASS FEATURES");
-                for (const f of classFeatures) {
-                    lines.push(`${f.name}: ${f.desc}`);
-                }
-            }
-        }
-
-        // Subclasses - a class does not store them; each subclass points back through system.linkedClass
-        const subclassList = await sys.fetchSubclasses();
-        if (subclassList.length > 0) {
-            lines.push("");
-            lines.push("SUBCLASSES");
-
-            for (const subclass of subclassList) {
-                lines.push("");
-                lines.push(subclass.name);
-
-                if (subclass.system?.spellcastingTrait) {
-                    const trait = subclass.system.spellcastingTrait;
-                    lines.push(`Spellcasting Trait: ${trait.charAt(0).toUpperCase() + trait.slice(1)}`);
-                }
-
-                if (subclass.system?.description) {
-                    const scDesc = this._stripHtml(subclass.system.description, className);
-                    if (scDesc) lines.push(scDesc);
-                }
-
-                // Subclass features grouped by tier (foundation/specialization/mastery)
-                const scFeatures = this._toArray(subclass.system?.features);
-                if (scFeatures.length > 0) {
-                    const grouped = { foundation: [], specialization: [], mastery: [] };
-
-                    for (const entry of scFeatures) {
-                        const featureRef = entry.item;
-                        const featureUuid = (typeof featureRef === "object") ? featureRef?.uuid : featureRef;
-                        const featureDoc = featureUuid ? await this._resolveItem(featureUuid) : null;
-                        if (!featureDoc) continue;
-
-                        const fName = featureDoc.name;
-                        const fDesc = this._stripHtml(featureDoc.system?.description || "", className);
-                        const tier = entry.type || "foundation";
-
-                        if (grouped[tier]) {
-                            grouped[tier].push({ name: fName, desc: fDesc });
-                        }
-                    }
-
-                    const hasAnyFeatures = Object.values(grouped).some(arr => arr.length > 0);
-                    if (hasAnyFeatures) {
-                        lines.push("Features:");
-                        for (const [tier, features] of Object.entries(grouped)) {
-                            if (features.length === 0) continue;
-                            lines.push(`${tier.charAt(0).toUpperCase() + tier.slice(1)}:`);
-                            for (const f of features) {
-                                lines.push(`${f.name}: ${f.desc}`);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Background Questions
-        const bgQuestions = this._toArray(sys.backgroundQuestions);
-        if (bgQuestions.length > 0) {
-            lines.push("");
-            lines.push("Background Questions:");
-            bgQuestions.forEach((q, i) => {
-                const cleanQ = this._stripHtml(q, className);
-                if (cleanQ) lines.push(`${i + 1}. ${cleanQ}`);
+            const features = await this._featureLines(this._toArray(system.features), item.name);
+            const tiers = ["foundation", "specialization", "mastery"].flatMap(tier => {
+                const ofTier = features.filter(f => (f.type || "foundation") === tier);
+                return ofTier.length > 0 ? [`${tier.capitalize()}:`, ...ofTier.map(f => f.line)] : [];
             });
+            if (tiers.length > 0) lines.push("Features:", ...tiers);
         }
+        return lines;
+    }
 
-        // Connections
-        const connections = this._toArray(sys.connections);
-        if (connections.length > 0) {
-            lines.push("");
-            lines.push("Connections:");
-            connections.forEach((c, i) => {
-                const cleanC = this._stripHtml(c, className);
-                if (cleanC) lines.push(`${i + 1}. ${cleanC}`);
-            });
+    /**
+     * The features of a class or subclass as "Name: text" lines, with the type of their entry.
+     * `entry.item` is a non-enumerable getter that returns an index entry with a `uuid`.
+     */
+    async _featureLines(entries, className) {
+        const features = [];
+        for (const { type, item } of entries) {
+            const uuid = item?.uuid ?? item;
+            const feature = uuid ? await this._resolveItem(uuid) : null;
+            if (!feature) continue;
+            features.push({ type, line: `${feature.name}: ${this._stripHtml(feature.system?.description || "", className)}` });
         }
+        return features;
+    }
 
-        return lines.join("\n");
+    /** A titled list of texts, each with its position in the stored list. */
+    _numberedList(title, entries, className) {
+        const texts = this._toArray(entries);
+        if (texts.length === 0) return [];
+        const lines = texts.map((text, i) => [i + 1, this._stripHtml(text, className)]).filter(([, text]) => text);
+        return ["", `${title}:`, ...lines.map(([n, text]) => `${n}. ${text}`)];
     }
 
     /**
